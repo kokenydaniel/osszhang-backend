@@ -17,7 +17,9 @@ class EnsureHouseholdEditor
             return $next($request);
         }
 
-        if ($request->is('api/me', 'api/me/*', 'api/logout')) {
+        // Personal settings only (own profile / own push devices):
+        // reader-role members may manage these without edit rights.
+        if ($request->is('api/me', 'api/me/*', 'api/logout', 'api/push-notifications', 'api/push-notifications/*')) {
             return $next($request);
         }
 

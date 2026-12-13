@@ -30,9 +30,12 @@ return new class extends Migration
             $table->unique('username');
         });
 
-        if (Schema::getConnection()->getDriverName() === 'pgsql') {
+        // SQLite (tests) has no MODIFY/ALTER COLUMN ... SET NOT NULL;
+        // the unique index above still applies there.
+        $driver = Schema::getConnection()->getDriverName();
+        if ($driver === 'pgsql') {
             DB::statement('ALTER TABLE users ALTER COLUMN username SET NOT NULL');
-        } else {
+        } elseif ($driver === 'mysql') {
             DB::statement('ALTER TABLE users MODIFY username VARCHAR(32) NOT NULL');
         }
     }

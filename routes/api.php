@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\MeterController;
 use App\Http\Controllers\Api\PocketMoneyController;
 use App\Http\Controllers\Api\ProductUpdateController;
+use App\Http\Controllers\Api\PushNotificationController;
 use App\Http\Controllers\Api\ReceivableController;
 use App\Http\Controllers\Api\RentalController;
 use App\Http\Controllers\Api\RentalIncomeController;
@@ -42,6 +43,9 @@ Route::post('/login', [AuthController::class, 'login']);
 Route::post('/register', [AuthController::class, 'register']);
 
 Route::post('/cron/shopify-sync', [CronController::class, 'shopifySync'])
+    ->middleware('cron.secret');
+
+Route::post('/cron/maintenance', [CronController::class, 'maintenance'])
     ->middleware('cron.secret');
 
 Route::middleware(['auth:sanctum', 'platform.admin'])->prefix('admin')->group(function () {
@@ -100,6 +104,16 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     Route::post('/me/change-password', [AuthController::class, 'changePassword']);
     Route::post('/me/product-updates/{productUpdate}/dismiss', [ProductUpdateController::class, 'dismiss']);
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    // Per-user/per-device push settings. Same group as /me; the
+    // household.editor middleware exempts these (like /me) because they
+    // only touch the caller's own preferences/devices, so reader-role
+    // members can manage their own notifications too.
+    Route::get('/push-notifications/config', [PushNotificationController::class, 'config']);
+    Route::put('/push-notifications/preferences', [PushNotificationController::class, 'updatePreferences']);
+    Route::post('/push-notifications/subscriptions', [PushNotificationController::class, 'storeSubscription']);
+    Route::delete('/push-notifications/subscriptions', [PushNotificationController::class, 'destroySubscription']);
+    Route::post('/push-notifications/test', [PushNotificationController::class, 'test']);
 
     Route::get('/household', [HouseholdController::class, 'show']);
     Route::put('/household', [HouseholdController::class, 'update']);
