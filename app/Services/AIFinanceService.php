@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Utility;
 use App\Models\Wallet;
 use App\Support\AiUsageContext;
+use App\Support\MeterMonthlyConsumption;
 use App\Services\Travel\TravelCostEstimator;
 use App\Services\Travel\TravelFinancialContextBuilder;
 use App\Services\Finance\PaymentPriorityCalculator;
@@ -308,62 +309,71 @@ class AIFinanceService
         $this->ensureHousehold($household);
         $meters = Meter::where('household_id', $household->id)->with('readings')->get();
         $anomalies = [];
+        $targetYear = (int) $validated['year'];
+        $targetMonth = (int) $validated['month'];
+        $targetKey = sprintf('%04d-%02d', $targetYear, $targetMonth);
+
         foreach ($meters as $meter) {
             $meterData = $this->crypto->meterResolved($meter, $household);
-            $target = $meter->readings->first(fn ($r) => (int) $r->year === (int) $validated['year'] && (int) $r->month === (int) $validated['month']);
-            if (! $target) {
+            $readings = $meter->readings->map(function ($reading) use ($household) {
+                $resolved = $this->crypto->readingResolved($reading, $household);
+
+                return [
+                    'id' => (int) $reading->id,
+                    'date' => (string) $reading->date,
+                    'value' => (float) ($resolved['value'] ?? 0),
+                    'is_estimated' => (bool) $reading->is_estimated,
+                    'is_reset' => (bool) $reading->is_reset,
+                ];
+            })->all();
+
+            $monthly = MeterMonthlyConsumption::monthly($readings);
+            $target = $monthly[$targetKey] ?? null;
+
+            // Safest semantics: never compare a partial month with complete
+            // historical months. A later reading retroactively completes it.
+            if (! $target || ! $target['is_complete']) {
                 continue;
             }
-            $targetData = $this->crypto->readingResolved($target, $household);
-            $historicalRaw = $meter->readings
-                ->sortBy('date')
-                ->skip(1)
-                ->filter(fn ($r) => ! ((int) $r->year === (int) $validated['year'] && (int) $r->month === (int) $validated['month']))
+
+            $historical = collect($monthly)
+                ->filter(fn (array $month, string $key) => $key < $targetKey && $month['is_complete'])
                 ->values();
-
-            $historical = $historicalRaw->map(function ($r) use ($household) {
-                return [
-                    'year' => (int) $r->year,
-                    'month' => (int) $r->month,
-                    'consumption' => max(0, (float) ($this->crypto->readingResolved($r, $household)['consumption'] ?? 0))
-                ];
-            });
-
-            $sameMonthHistorical = $historical->filter(fn ($r) => $r['month'] === (int) $validated['month']);
+            $sameMonthHistorical = $historical->filter(
+                fn (array $month) => $month['month'] === $targetMonth
+            );
 
             if ($sameMonthHistorical->count() >= 1) {
-                $yearlySums = $sameMonthHistorical->groupBy('year')->map(fn ($group) => $group->sum('consumption'));
-                $avg = $yearlySums->avg();
-                
+                $avg = $sameMonthHistorical->avg('consumption');
                 $monthsHu = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
-                $monthName = $monthsHu[(int) $validated['month'] - 1] ?? 'adott hónap';
+                $monthName = $monthsHu[$targetMonth - 1] ?? 'adott hónap';
                 $baseText = "az elmúlt évek azonos időszakának ({$monthName}) átlagához képest";
             } elseif ($historical->count() >= 3) {
-                $yearlySums = $historical->groupBy(fn($r) => $r['year'] . '-' . $r['month'])->map(fn ($group) => $group->sum('consumption'));
-                $avg = $yearlySums->avg();
-                $baseText = "a történelmi havi átlaghoz képest";
+                $avg = $historical->avg('consumption');
+                $baseText = 'a történelmi havi átlaghoz képest';
             } else {
                 continue;
             }
 
+            $avg = (float) $avg;
             $threshold = max(1, $avg * 0.35);
-            $actualConsumption = (float) ($targetData['consumption'] ?? 0);
-            $diff = $actualConsumption - (float) $avg;
-            
+            $actualConsumption = (float) $target['consumption'];
+            $diff = $actualConsumption - $avg;
+
             if (abs($diff) > $threshold) {
                 $percent = $avg > 0 ? round((abs($diff) / $avg) * 100) : 100;
                 $amount = round(abs($diff), 1);
                 $unit = $meter->unit ?? 'egység';
-                
-                $reason = $diff > 0 
-                    ? "{$percent}%-kal ({$amount} {$unit} különbséggel) magasabb a fogyasztás {$baseText}." 
+
+                $reason = $diff > 0
+                    ? "{$percent}%-kal ({$amount} {$unit} különbséggel) magasabb a fogyasztás {$baseText}."
                     : "{$percent}%-kal ({$amount} {$unit} különbséggel) alacsonyabb a fogyasztás {$baseText}.";
 
                 $anomalies[] = [
                     'meter_id' => $meter->id,
                     'meter_name' => (string) ($meterData['name'] ?? ''),
                     'expected' => round($avg, 2),
-                    'actual' => $actualConsumption,
+                    'actual' => round($actualConsumption, 2),
                     'severity' => abs($diff) > ($avg * 0.6) ? 'high' : 'medium',
                     'reason' => $reason,
                 ];
