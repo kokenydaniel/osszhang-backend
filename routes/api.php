@@ -48,6 +48,9 @@ Route::post('/cron/shopify-sync', [CronController::class, 'shopifySync'])
 Route::post('/cron/maintenance', [CronController::class, 'maintenance'])
     ->middleware('cron.secret');
 
+Route::post('/cron/push-reminders', [CronController::class, 'pushReminders'])
+    ->middleware('cron.secret');
+
 Route::middleware(['auth:sanctum', 'platform.admin'])->prefix('admin')->group(function () {
     Route::get('/households', [AdminHouseholdController::class, 'index']);
     Route::get('/households/{household}', [AdminHouseholdController::class, 'show']);

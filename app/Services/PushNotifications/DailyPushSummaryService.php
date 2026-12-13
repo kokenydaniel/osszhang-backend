@@ -9,16 +9,16 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Sends the once-a-day summary. Called hourly by the maintenance cron;
- * it no-ops before the local send hour and dedupes per
- * user + local date + summary type through push_notification_deliveries,
- * so repeated/retried cron runs cannot double-send.
+ * Sends exact-date deadline reminders. It no-ops before the local send
+ * hour and dedupes per user + local date + timing bucket through
+ * push_notification_deliveries, so repeated/retried cron runs cannot
+ * double-send. Debts and insurance are intentionally not scheduled here.
  */
 class DailyPushSummaryService
 {
     public function __construct(
         private readonly PushNotificationService $push,
-        private readonly PushSummaryService $summary,
+        private readonly DeadlineReminderService $reminders,
         private readonly PushSender $sender,
     ) {}
 
@@ -69,7 +69,7 @@ class DailyPushSummaryService
                         // One user's failure must not block the others.
                         // Log only ids/class — never household details.
                         $stats['users_failed']++;
-                        Log::warning('push.daily_summary_user_failed', [
+                        Log::warning('push.deadline_reminder_user_failed', [
                             'user_id' => $user->id,
                             'exception' => $e::class,
                         ]);
@@ -86,60 +86,80 @@ class DailyPushSummaryService
     private function sendForUser(User $user, CarbonImmutable $today, array &$stats): void
     {
         $preferences = $this->push->preferencesFor($user);
-        $counts = $this->summary->countsFor($user, $preferences, $today);
+        $reminders = $this->reminders->remindersFor($user, $preferences, $today);
 
-        if (! $this->summary->hasAny($counts)) {
-            // No claim row: if something becomes due later today, a
-            // later hourly run can still send today's summary.
+        if ($reminders === []) {
+            // No claim row: if something is added later today, a later
+            // run can still send today's reminder.
             $stats['skipped']++;
 
             return;
         }
 
-        $delivery = $this->claim($user, $today, $counts);
-        if ($delivery === null) {
-            $stats['skipped']++;
+        $sentAny = false;
+        $failedAny = false;
+        foreach ($reminders as $reminder) {
+            $delivery = $this->claim(
+                $user,
+                $today,
+                $reminder['delivery_type'],
+                $reminder['counts'],
+            );
+            if ($delivery === null) {
+                continue;
+            }
 
-            return;
+            $result = $this->sender->send($user, $reminder['payload']);
+
+            if ($result->sent === 0) {
+                // Nothing reached any device: release this bucket's claim
+                // so the next run retries today instead of losing it.
+                $delivery->delete();
+                $stats['failed'] += max(1, $result->failed);
+                $failedAny = true;
+
+                continue;
+            }
+
+            $delivery->forceFill([
+                'status' => PushNotificationDelivery::STATUS_SENT,
+                'subscription_count' => $result->attempted(),
+                'sent_count' => $result->sent,
+                'failed_count' => $result->failed,
+                'sent_at' => now(),
+            ])->save();
+
+            $sentAny = true;
+            $stats['sent'] += $result->sent;
+            $stats['failed'] += $result->failed;
         }
 
-        $result = $this->sender->send($user, $this->summary->payloadFor($counts, $today));
-
-        if ($result->sent === 0) {
-            // Nothing reached any device: release the claim so the next
-            // hourly run retries today instead of losing the summary.
-            $delivery->delete();
-            $stats['failed'] += max(1, $result->failed);
+        if ($failedAny) {
             $stats['users_failed']++;
-
-            return;
         }
-
-        $delivery->forceFill([
-            'status' => PushNotificationDelivery::STATUS_SENT,
-            'subscription_count' => $result->attempted(),
-            'sent_count' => $result->sent,
-            'failed_count' => $result->failed,
-            'sent_at' => now(),
-        ])->save();
-
-        $stats['sent'] += $result->sent;
-        $stats['failed'] += $result->failed;
+        if (! $sentAny && ! $failedAny) {
+            $stats['skipped']++;
+        }
     }
 
     /**
-     * Atomically claim today's summary for the user. Returns null when a
-     * previous run already claimed/sent it (unique constraint).
+     * Atomically claim today's timing bucket for the user. Returns null
+     * when a previous run already claimed/sent it (unique constraint).
+     * Only category counts are stored, never names or amounts.
      *
      * @param  array<string, int>  $counts
      */
-    private function claim(User $user, CarbonImmutable $today, array $counts): ?PushNotificationDelivery
-    {
+    private function claim(
+        User $user,
+        CarbonImmutable $today,
+        string $deliveryType,
+        array $counts,
+    ): ?PushNotificationDelivery {
         try {
             return PushNotificationDelivery::query()->create([
                 'user_id' => $user->id,
                 'local_date' => $today->toDateString(),
-                'summary_type' => PushNotificationDelivery::TYPE_DAILY_SUMMARY,
+                'summary_type' => $deliveryType,
                 'status' => PushNotificationDelivery::STATUS_SENDING,
                 'categories' => array_filter($counts, fn ($count) => $count > 0),
             ]);
@@ -147,7 +167,7 @@ class DailyPushSummaryService
             $alreadyClaimed = PushNotificationDelivery::query()
                 ->where('user_id', $user->id)
                 ->whereDate('local_date', $today->toDateString())
-                ->where('summary_type', PushNotificationDelivery::TYPE_DAILY_SUMMARY)
+                ->where('summary_type', $deliveryType)
                 ->exists();
             if ($alreadyClaimed) {
                 return null;

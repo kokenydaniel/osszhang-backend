@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\MaintenanceCronService;
+use App\Services\PushNotifications\DailyPushSummaryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Artisan;
 
@@ -20,6 +21,21 @@ class CronController extends Controller
         return response()->json([
             'ok' => $exitCode === 0,
             'output' => trim(Artisan::output()),
+        ]);
+    }
+
+    /**
+     * Push-only scheduler endpoint. This deliberately never runs Shopify
+     * sync; the external scheduler for deadline reminders calls only this.
+     */
+    public function pushReminders(DailyPushSummaryService $push): JsonResponse
+    {
+        $result = $push->run();
+
+        return response()->json([
+            'ok' => ($result['status'] ?? null) !== 'error'
+                && ($result['users_failed'] ?? 0) === 0,
+            'push' => $result,
         ]);
     }
 

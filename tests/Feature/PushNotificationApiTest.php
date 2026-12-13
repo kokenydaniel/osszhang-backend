@@ -40,6 +40,7 @@ class PushNotificationApiTest extends TestCase
             ->assertJsonPath('data.configured', true)
             ->assertJsonPath('data.vapid_public_key', 'test-public-key')
             ->assertJsonPath('data.preferences.enabled', false)
+            ->assertJsonPath('data.preferences.budget', true)
             ->assertJsonPath('data.preferences.utilities', true)
             ->assertJsonPath('data.preferences.meters', true)
             ->assertJsonPath('data.preferences.debts', true)
@@ -67,6 +68,8 @@ class PushNotificationApiTest extends TestCase
         $user = $this->makeUser($this->makeHousehold());
         Sanctum::actingAs($user);
 
+        // Old frontend shape: no budget key. Omitted budget keeps its
+        // default instead of failing validation.
         $this->putJson('/api/push-notifications/preferences', [
             'enabled' => true,
             'utilities' => true,
@@ -76,15 +79,35 @@ class PushNotificationApiTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('data.preferences.enabled', true)
+            ->assertJsonPath('data.preferences.budget', true)
             ->assertJsonPath('data.preferences.meters', false)
+            ->assertJsonPath('data.preferences.insurance', false);
+
+        // New frontend shape: debts/insurance may be omitted and keep
+        // their stored values.
+        $this->putJson('/api/push-notifications/preferences', [
+            'enabled' => true,
+            'budget' => false,
+            'utilities' => false,
+            'meters' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.preferences.budget', false)
+            ->assertJsonPath('data.preferences.utilities', false)
+            ->assertJsonPath('data.preferences.meters', true)
+            ->assertJsonPath('data.preferences.debts', true)
             ->assertJsonPath('data.preferences.insurance', false);
 
         $this->getJson('/api/push-notifications/config')
             ->assertJsonPath('data.preferences.enabled', true)
-            ->assertJsonPath('data.preferences.meters', false);
+            ->assertJsonPath('data.preferences.budget', false)
+            ->assertJsonPath('data.preferences.meters', true);
 
-        $this->putJson('/api/push-notifications/preferences', ['enabled' => true])
+        $this->putJson('/api/push-notifications/preferences', [])
             ->assertUnprocessable();
+        $this->putJson('/api/push-notifications/preferences', [
+            'enabled' => true, 'budget' => 'not-a-boolean',
+        ])->assertUnprocessable();
     }
 
     public function test_subscription_upsert_enables_push_and_counts_devices(): void
@@ -123,7 +146,7 @@ class PushNotificationApiTest extends TestCase
         $user = $this->makeUser($this->makeHousehold());
         UserPushPreference::create([
             'user_id' => $user->id, 'enabled' => false,
-            'utilities' => false, 'meters' => true, 'debts' => false, 'insurance' => true,
+            'budget' => false, 'utilities' => false, 'meters' => true, 'debts' => false, 'insurance' => true,
         ]);
         Sanctum::actingAs($user);
 
@@ -133,6 +156,7 @@ class PushNotificationApiTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('data.preferences.enabled', true)
+            ->assertJsonPath('data.preferences.budget', false)
             ->assertJsonPath('data.preferences.utilities', false)
             ->assertJsonPath('data.preferences.debts', false);
     }

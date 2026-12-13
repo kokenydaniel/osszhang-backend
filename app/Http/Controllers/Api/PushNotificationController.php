@@ -25,10 +25,11 @@ class PushNotificationController extends Controller
     {
         $validated = $request->validate([
             'enabled' => ['required', 'boolean'],
-            'utilities' => ['required', 'boolean'],
-            'meters' => ['required', 'boolean'],
-            'debts' => ['required', 'boolean'],
-            'insurance' => ['required', 'boolean'],
+            'budget' => ['sometimes', 'boolean'],
+            'utilities' => ['sometimes', 'boolean'],
+            'meters' => ['sometimes', 'boolean'],
+            'debts' => ['sometimes', 'boolean'],
+            'insurance' => ['sometimes', 'boolean'],
         ]);
 
         return response()->json([

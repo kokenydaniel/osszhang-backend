@@ -62,6 +62,7 @@ trait PushTestHelpers
         return UserPushPreference::create(array_merge([
             'user_id' => $user->id,
             'enabled' => true,
+            'budget' => true,
             'utilities' => true,
             'meters' => true,
             'debts' => true,

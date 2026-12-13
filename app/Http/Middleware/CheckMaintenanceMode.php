@@ -14,7 +14,7 @@ class CheckMaintenanceMode
 
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->is('api/login', 'api/register', 'api/logout', 'api/me', 'api/cron/shopify-sync', 'api/cron/maintenance', 'up')) {
+        if ($request->is('api/login', 'api/register', 'api/logout', 'api/me', 'api/cron/shopify-sync', 'api/cron/maintenance', 'api/cron/push-reminders', 'up')) {
             return $next($request);
         }
 
