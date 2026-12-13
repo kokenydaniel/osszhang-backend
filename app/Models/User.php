@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use NotificationChannels\WebPush\HasPushSubscriptions;
 
 class User extends Authenticatable
 {
@@ -28,7 +29,7 @@ class User extends Authenticatable
     ];
     protected $hidden = ['password', 'remember_token'];
 
-    use HasApiTokens, Billable, HasFactory, Notifiable;
+    use HasApiTokens, Billable, HasFactory, HasPushSubscriptions, Notifiable;
 
     public function household()
     {
@@ -38,6 +39,16 @@ class User extends Authenticatable
     public function ownedWallets()
     {
         return $this->hasMany(Wallet::class, 'owner_id');
+    }
+
+    public function pushPreference()
+    {
+        return $this->hasOne(UserPushPreference::class);
+    }
+
+    public function pushNotificationDeliveries()
+    {
+        return $this->hasMany(PushNotificationDelivery::class);
     }
 
     protected function casts(): array

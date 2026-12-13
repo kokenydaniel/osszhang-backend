@@ -12,6 +12,8 @@ use App\Policies\TransactionPolicy;
 use App\Policies\WalletPolicy;
 use App\Listeners\SyncHouseholdFromStripeWebhook;
 use App\Services\BillingService;
+use App\Services\PushNotifications\PushSender;
+use App\Services\PushNotifications\WebPushSender;
 use App\Support\StorageDisk;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -24,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(BillingService::class, fn () => BillingService::make());
+        $this->app->bind(PushSender::class, WebPushSender::class);
     }
 
     public function boot(): void

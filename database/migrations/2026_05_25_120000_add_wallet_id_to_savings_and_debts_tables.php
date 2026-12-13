@@ -45,8 +45,15 @@ return new class extends Migration
             }
         });
 
-        DB::statement('ALTER TABLE savings ALTER COLUMN wallet_id SET NOT NULL');
-        DB::statement('ALTER TABLE debts ALTER COLUMN wallet_id SET NOT NULL');
+        $driver = Schema::getConnection()->getDriverName();
+        if ($driver === 'pgsql') {
+            DB::statement('ALTER TABLE savings ALTER COLUMN wallet_id SET NOT NULL');
+            DB::statement('ALTER TABLE debts ALTER COLUMN wallet_id SET NOT NULL');
+        } elseif ($driver === 'mysql') {
+            DB::statement('ALTER TABLE savings MODIFY wallet_id BIGINT UNSIGNED NOT NULL');
+            DB::statement('ALTER TABLE debts MODIFY wallet_id BIGINT UNSIGNED NOT NULL');
+        }
+        // SQLite (tests): column stays nullable; app code always sets it.
     }
 
     public function down(): void

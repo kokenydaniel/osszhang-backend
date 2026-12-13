@@ -146,4 +146,36 @@ class BusinessSettings
             default => null,
         };
     }
+
+    /**
+     * Whether a scheduled Shopify sync is due at $now.
+     *
+     * A small grace (5 minutes) is subtracted from the interval: the
+     * maintenance cron runs hourly, and a sync that finished at 10:07:40
+     * must still be due on the 11:07 run even though only 59m25s have
+     * passed. Without the grace, "hourly" would silently degrade to
+     * every second hour. A missing/unparseable last-synced timestamp
+     * counts as due so a freshly enabled schedule syncs on the next run.
+     */
+    public static function isSyncDue(string $schedule, ?string $lastSyncedAt, \DateTimeInterface $now): bool
+    {
+        $interval = self::syncIntervalMinutes($schedule);
+        if ($interval === null) {
+            return false;
+        }
+
+        if ($lastSyncedAt === null || trim($lastSyncedAt) === '') {
+            return true;
+        }
+
+        try {
+            $last = \Carbon\CarbonImmutable::parse($lastSyncedAt);
+        } catch (\Throwable) {
+            return true;
+        }
+
+        $elapsedMinutes = ($now->getTimestamp() - $last->getTimestamp()) / 60;
+
+        return $elapsedMinutes >= $interval - 5;
+    }
 }
