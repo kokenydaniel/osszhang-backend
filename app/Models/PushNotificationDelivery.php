@@ -9,6 +9,12 @@ class PushNotificationDelivery extends Model
 {
     public const TYPE_DAILY_SUMMARY = 'daily_summary';
 
+    public const TYPE_DEADLINE_UPCOMING_3 = 'deadline_upcoming_3';
+
+    public const TYPE_DEADLINE_DUE_TODAY = 'deadline_due_today';
+
+    public const TYPE_DEADLINE_OVERDUE_1 = 'deadline_overdue_1';
+
     public const STATUS_SENDING = 'sending';
 
     public const STATUS_SENT = 'sent';

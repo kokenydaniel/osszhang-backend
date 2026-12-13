@@ -47,7 +47,7 @@ class PushNotificationService
     }
 
     /**
-     * @return array{enabled: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
+     * @return array{enabled: bool, budget: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
      */
     public function preferencesFor(User $user): array
     {
@@ -61,20 +61,24 @@ class PushNotificationService
     }
 
     /**
-     * @param  array{enabled: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}  $preferences
-     * @return array{enabled: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
+     * @param  array{enabled: bool, budget: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}  $preferences
+     * @return array{enabled: bool, budget: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
      */
     public function updatePreferences(User $user, array $preferences): array
     {
+        // Backward/forward compatible partial category updates: omitted
+        // categories keep their stored value, or the default for a new row.
+        $current = $this->preferencesFor($user);
+        $values = ['enabled' => (bool) $preferences['enabled']];
+        foreach (UserPushPreference::CATEGORIES as $category) {
+            $values[$category] = array_key_exists($category, $preferences)
+                ? (bool) $preferences[$category]
+                : (bool) ($current[$category] ?? true);
+        }
+
         $preference = UserPushPreference::query()->updateOrCreate(
             ['user_id' => $user->id],
-            [
-                'enabled' => (bool) $preferences['enabled'],
-                'utilities' => (bool) $preferences['utilities'],
-                'meters' => (bool) $preferences['meters'],
-                'debts' => (bool) $preferences['debts'],
-                'insurance' => (bool) $preferences['insurance'],
-            ],
+            $values,
         );
 
         $user->setRelation('pushPreference', $preference);

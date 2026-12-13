@@ -7,11 +7,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class UserPushPreference extends Model
 {
-    public const CATEGORIES = ['utilities', 'meters', 'debts', 'insurance'];
+    public const CATEGORIES = ['budget', 'utilities', 'meters', 'debts', 'insurance'];
 
     protected $fillable = [
         'user_id',
         'enabled',
+        'budget',
         'utilities',
         'meters',
         'debts',
@@ -20,6 +21,7 @@ class UserPushPreference extends Model
 
     protected $casts = [
         'enabled' => 'boolean',
+        'budget' => 'boolean',
         'utilities' => 'boolean',
         'meters' => 'boolean',
         'debts' => 'boolean',
@@ -35,12 +37,13 @@ class UserPushPreference extends Model
      * Preferences for a user who never opted in: everything off overall,
      * categories preset to on so enabling is a single switch.
      *
-     * @return array{enabled: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
+     * @return array{enabled: bool, budget: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
      */
     public static function defaults(): array
     {
         return [
             'enabled' => false,
+            'budget' => true,
             'utilities' => true,
             'meters' => true,
             'debts' => true,
@@ -49,12 +52,13 @@ class UserPushPreference extends Model
     }
 
     /**
-     * @return array{enabled: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
+     * @return array{enabled: bool, budget: bool, utilities: bool, meters: bool, debts: bool, insurance: bool}
      */
     public function toPreferencesArray(): array
     {
         return [
             'enabled' => (bool) $this->enabled,
+            'budget' => (bool) ($this->budget ?? true),
             'utilities' => (bool) $this->utilities,
             'meters' => (bool) $this->meters,
             'debts' => (bool) $this->debts,
