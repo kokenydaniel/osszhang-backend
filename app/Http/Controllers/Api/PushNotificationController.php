@@ -7,6 +7,7 @@ use App\Services\PushNotifications\PushNotificationException;
 use App\Services\PushNotifications\PushNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class PushNotificationController extends Controller
 {
@@ -78,10 +79,22 @@ class PushNotificationController extends Controller
         try {
             $result = $this->push->sendTest($request->user());
         } catch (PushNotificationException $e) {
+            // Curated, user-facing Hungarian messages only.
             return response()->json([
                 'message' => $e->getMessage(),
                 'code' => $e->errorCode,
             ], $e->httpStatus);
+        } catch (\Throwable $e) {
+            Log::error('Push test failed', [
+                'user_id' => $request->user()?->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'message' => 'A tesztértesítést nem sikerült elküldeni. Próbáld újra később.',
+                'code' => 'push_send_failed',
+            ], 502);
         }
 
         return response()->json(['data' => $result]);

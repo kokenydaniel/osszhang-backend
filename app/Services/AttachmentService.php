@@ -7,6 +7,7 @@ use App\Models\Debt;
 use App\Models\Household;
 use App\Models\InsurancePolicy;
 use App\Models\RentalProperty;
+use App\Models\Saving;
 use App\Models\LedgerEntry;
 use App\Models\Transaction;
 use App\Models\User;
@@ -49,9 +50,10 @@ class AttachmentService
         return $this->format($attachment);
     }
 
-    public function listFor(Model $attachable): array
+    public function listFor(Model $attachable, ?Household $household = null): array
     {
         return Attachment::query()
+            ->when($household !== null, fn ($q) => $q->where('household_id', $household->id))
             ->where('attachable_type', $attachable->getMorphClass())
             ->where('attachable_id', $attachable->getKey())
             ->orderByDesc('created_at')
@@ -106,15 +108,23 @@ class AttachmentService
     {
         $entry = LedgerEntry::query()->whereKey($ledgerEntryId)->first();
 
-        if ($entry) {
-            if ($entry->transaction_id) {
-                $transaction = Transaction::query()->whereKey($entry->transaction_id)->firstOrFail();
-                abort_if($transaction->household_id !== $household->id, 404);
-            }
+        abort_if($entry === null, 404);
+
+        if ($entry->transaction_id) {
+            $transaction = Transaction::query()->whereKey($entry->transaction_id)->firstOrFail();
+            abort_if($transaction->household_id !== $household->id, 404);
 
             return $entry;
         }
 
+        if ($entry->saving_id) {
+            $saving = Saving::query()->whereKey($entry->saving_id)->firstOrFail();
+            abort_if($saving->household_id !== $household->id, 404);
+
+            return $entry;
+        }
+
+        // Orphan entry (no owning transaction/saving): never expose it.
         abort(404);
     }
 

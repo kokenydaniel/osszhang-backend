@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Household;
 
+use App\Support\IntegrationUrlGuard;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateHouseholdRequest extends FormRequest
@@ -25,10 +27,22 @@ class UpdateHouseholdRequest extends FormRequest
             'business_enabled' => 'sometimes|boolean',
             'business_name' => 'sometimes|string|max:255',
             'shopify_import_enabled' => 'sometimes|boolean',
-            'shopify_shop_url' => 'sometimes|nullable|string|max:255',
+            'shopify_shop_url' => ['sometimes', 'nullable', 'string', 'max:255',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if ($value !== null && $value !== ''
+                        && IntegrationUrlGuard::normalizeShopifyHost((string) $value) === null) {
+                        $fail('A Shopify bolt címe csak *.myshopify.com cím lehet, pl. bolt-neve.myshopify.com.');
+                    }
+                }],
             'shopify_access_token' => 'sometimes|nullable|string|max:4096',
             'woocommerce_import_enabled' => 'sometimes|boolean',
-            'woocommerce_shop_url' => 'sometimes|nullable|string|max:255',
+            'woocommerce_shop_url' => ['sometimes', 'nullable', 'string', 'max:255',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if ($value !== null && $value !== ''
+                        && ! IntegrationUrlGuard::isPublicHttpUrl((string) $value)) {
+                        $fail('A WooCommerce bolt címe csak nyilvános http(s) cím lehet.');
+                    }
+                }],
             'woocommerce_consumer_key' => 'sometimes|nullable|string|max:4096',
             'woocommerce_consumer_secret' => 'sometimes|nullable|string|max:4096',
             'unas_import_enabled' => 'sometimes|boolean',

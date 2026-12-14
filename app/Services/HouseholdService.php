@@ -11,6 +11,7 @@ use App\Http\Resources\UserResource;
 use App\Models\Household;
 use App\Models\User;
 use App\Support\AccessControl;
+use App\Support\IntegrationUrlGuard;
 use App\Support\PlatformModules;
 use App\Support\BudgetSettings;
 use App\Support\BusinessSettings;
@@ -80,7 +81,11 @@ class HouseholdService
             $data['shopify_import_enabled'] = $request->boolean('shopify_import_enabled');
         }
         if ($request->has('shopify_shop_url')) {
-            $data['shopify_shop_url'] = $request->shopify_shop_url;
+            // Store only the bare *.myshopify.com host (validated in the
+            // form request; the client re-checks before every call).
+            $data['shopify_shop_url'] = $request->shopify_shop_url
+                ? IntegrationUrlGuard::normalizeShopifyHost((string) $request->shopify_shop_url)
+                : null;
         }
         if ($request->has('woocommerce_import_enabled')) {
             $data['woocommerce_import_enabled'] = $request->boolean('woocommerce_import_enabled');

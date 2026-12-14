@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\AccessControl;
 use App\Support\BusinessDocumentTypes;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
 
 class SumUpImportService
 {
@@ -147,9 +148,15 @@ class SumUpImportService
                 'imported' => $imported,
             ];
         } catch (\Throwable $e) {
+            Log::error('SumUp import failed', [
+                'user_id' => $user->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
             return [
                 'success' => false,
-                'error' => $e->getMessage(),
+                'error' => 'A SumUp import sikertelen. Ellenőrizd a Merchant kódot és az API kulcsot, majd próbáld újra.',
                 'status' => 502,
             ];
         }

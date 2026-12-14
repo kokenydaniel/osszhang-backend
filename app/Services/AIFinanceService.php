@@ -18,6 +18,7 @@ use App\Services\Travel\TravelFinancialContextBuilder;
 use App\Services\Finance\PaymentPriorityCalculator;
 use App\Services\Finance\VatEstimationCalculator;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
 
 class AIFinanceService
 {
@@ -40,15 +41,26 @@ class AIFinanceService
         return $household;
     }
 
-    public function envelope(array $data, bool $fallbackUsed = false, ?string $failureReason = null): array
+    public function envelope(array $data, bool $fallbackUsed = false, ?\Throwable $failure = null): array
     {
+        if ($failure !== null) {
+            // Raw provider errors stay server-side; clients only get a
+            // generic reason.
+            Log::warning('AI request failed, fallback used', [
+                'exception' => $failure::class,
+                'message' => $failure->getMessage(),
+            ]);
+        }
+
         return [
             'data' => $data,
             'meta' => [
                 'mode' => 'strict_ai',
                 'provider' => 'openai',
                 'fallback_used' => $fallbackUsed,
-                'failure_reason' => $failureReason,
+                'failure_reason' => $failure !== null
+                    ? 'Az AI szolgáltatás átmenetileg nem elérhető.'
+                    : null,
                 'generated_at' => now()->toIso8601String(),
             ],
         ];
@@ -116,7 +128,7 @@ class AIFinanceService
 
             return $this->envelope($result);
         } catch (\Throwable $e) {
-            return $this->envelope($fallback(), true, $e->getMessage());
+            return $this->envelope($fallback(), true, $e);
         }
     }
 
@@ -221,7 +233,7 @@ class AIFinanceService
 
             return $this->envelope($payload);
         } catch (\Throwable $e) {
-            return $this->envelope($payload, true, $e->getMessage());
+            return $this->envelope($payload, true, $e);
         }
     }
 
@@ -604,7 +616,7 @@ class AIFinanceService
 
             return $this->envelope($result);
         } catch (\Throwable $e) {
-            return $this->envelope($fallback(), true, $e->getMessage());
+            return $this->envelope($fallback(), true, $e);
         }
     }
 
@@ -787,7 +799,7 @@ class AIFinanceService
 
             $fallback['financial_context'] = $financialContext;
 
-            return $this->envelope($fallback, true, $e->getMessage());
+            return $this->envelope($fallback, true, $e);
         }
     }
 
@@ -1281,7 +1293,7 @@ class AIFinanceService
                 'categories' => $categories,
             ]);
         } catch (\Throwable $e) {
-            return $this->envelope($fallback(), true, $e->getMessage());
+            return $this->envelope($fallback(), true, $e);
         }
     }
 }

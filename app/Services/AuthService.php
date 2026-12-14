@@ -15,6 +15,7 @@ use App\Support\Username;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthService
 {
@@ -91,6 +92,33 @@ class AuthService
         $user->update(['last_login_at' => now()]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
+        $this->pruneTokens($user);
+
+        return [
+            'access_token' => $token,
+            'token_type' => 'Bearer',
+            'user' => $this->buildAuthPayload($user),
+        ];
+    }
+
+    /**
+     * Issue a Sanctum token after a verified passkey assertion.
+     * Identical payload and token hygiene to password login, so the
+     * frontend cannot (and need not) tell the two apart. Password
+     * login remains available as fallback at all times.
+     */
+    public function loginWithPasskey(User $user): array
+    {
+        if (! $user->is_active) {
+            throw ValidationException::withMessages([
+                'credential' => ['A fiók inaktív.'],
+            ]);
+        }
+
+        $user->update(['last_login_at' => now()]);
+
+        $token = $user->createToken('auth_token')->plainTextToken;
+        $this->pruneTokens($user);
 
         return [
             'access_token' => $token,
@@ -118,12 +146,19 @@ class AuthService
         if ($request->has('lastName')) {
             $data['last_name'] = $request->lastName;
         }
-        if ($request->has('password')) {
+        $passwordChanged = false;
+        if ($request->filled('password')) {
+            $this->assertCurrentPassword($user, (string) $request->input('current_password', ''));
             $data['password'] = Hash::make($request->password);
             $data['must_change_password'] = false;
+            $passwordChanged = true;
         }
 
         $user->update($data);
+
+        if ($passwordChanged) {
+            $this->revokeOtherTokens($user);
+        }
 
         return [
             'firstName' => $user->first_name,
@@ -133,17 +168,67 @@ class AuthService
         ];
     }
 
-    public function changePassword(User $user, string $password): array
+    public function changePassword(User $user, string $currentPassword, string $password): array
     {
+        $this->assertCurrentPassword($user, $currentPassword);
+
         $user->update([
             'password' => Hash::make($password),
             'must_change_password' => false,
         ]);
 
+        // A password change signs out every other device/session; the
+        // token used for this request stays valid.
+        $this->revokeOtherTokens($user);
+
         return [
             'message' => 'Jelszó sikeresen megváltoztatva.',
             'must_change_password' => false,
         ];
+    }
+
+    private function assertCurrentPassword(User $user, string $currentPassword): void
+    {
+        if ($currentPassword === '' || ! Hash::check($currentPassword, $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => ['A jelenlegi jelszó nem helyes.'],
+            ]);
+        }
+    }
+
+    private function revokeOtherTokens(User $user): void
+    {
+        $current = $user->currentAccessToken();
+
+        $user->tokens()
+            ->when(
+                $current instanceof PersonalAccessToken,
+                fn ($query) => $query->where('id', '!=', $current->id),
+            )
+            ->delete();
+    }
+
+    /**
+     * Drop tokens that are past the configured Sanctum expiration and cap
+     * the number of live tokens per user (multi-device stays possible;
+     * only the oldest sessions beyond the cap are signed out).
+     */
+    private function pruneTokens(User $user): void
+    {
+        $expirationMinutes = (int) config('sanctum.expiration', 0);
+        if ($expirationMinutes > 0) {
+            $user->tokens()
+                ->where('created_at', '<', now()->subMinutes($expirationMinutes))
+                ->delete();
+        }
+
+        $maxTokens = max(1, (int) config('sanctum.max_tokens_per_user', 10));
+        $keepIds = $user->tokens()
+            ->orderByDesc('id')
+            ->limit($maxTokens)
+            ->pluck('id');
+
+        $user->tokens()->whereNotIn('id', $keepIds)->delete();
     }
 
     public function buildAuthPayload(User $user): array

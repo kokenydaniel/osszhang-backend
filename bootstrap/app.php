@@ -12,6 +12,16 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // The app runs behind the Fly.io proxy, which is the only public
+        // entry point, so forwarded headers can be trusted. This makes
+        // $request->ip() (rate limiting, audit logs) see the real client.
+        // Override with TRUSTED_PROXIES (comma-separated IPs/CIDRs) if the
+        // deployment topology changes.
+        $trustedProxies = env('TRUSTED_PROXIES', '*');
+        $middleware->trustProxies(at: $trustedProxies === '*'
+            ? '*'
+            : array_values(array_filter(array_map('trim', explode(',', (string) $trustedProxies)))));
+
         $middleware->validateCsrfTokens(except: [
             'stripe/*',
         ]);

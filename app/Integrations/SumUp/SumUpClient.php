@@ -102,14 +102,15 @@ class SumUpClient
     private function request(string $method, string $path, array $query = []): array
     {
         $url = $this->baseUrl().$path;
-        $pending = Http::withToken($this->apiKey)->acceptJson();
+        $pending = Http::withToken($this->apiKey)->acceptJson()->timeout(30);
 
         $response = $method === 'GET'
             ? $pending->get($url, $query)
             : $pending->send($method, $url, ['query' => $query]);
 
         if ($response->failed()) {
-            Log::error('SumUp API error', ['path' => $path, 'status' => $response->status(), 'body' => $response->body()]);
+            // Status only: the body may contain customer/transaction data.
+            Log::error('SumUp API error', ['path' => $path, 'status' => $response->status()]);
             throw new \RuntimeException('SumUp API hiba: '.$response->status());
         }
 
