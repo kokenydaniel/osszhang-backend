@@ -16,6 +16,8 @@ class BusinessOrderService
     {
         return BusinessOrder::where('household_id', $household->id)
             ->orderBy('date', 'desc')
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->get()
             ->map(fn ($o) => $this->crypto->formatBusinessOrder($o, $household))
             ->all();

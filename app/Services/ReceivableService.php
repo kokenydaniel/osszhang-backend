@@ -6,6 +6,7 @@ use App\Models\Household;
 use App\Models\ReceivableContact;
 use App\Models\ReceivableEntry;
 use App\Models\User;
+use App\Support\HufConverter;
 use Illuminate\Auth\Access\AuthorizationException;
 
 class ReceivableService
@@ -196,10 +197,14 @@ class ReceivableService
             'id' => $contact->id,
             'name' => $contact->name,
             'note' => $contact->note,
+            // Totals are HUF: entries in other currencies are converted,
+            // never summed raw. Entries keep their own currency.
+            'currency' => 'HUF',
             'totalLent' => $totals['totalLent'],
             'totalRepaid' => $totals['totalRepaid'],
             'outstanding' => $totals['outstanding'],
             'isSettled' => $totals['isSettled'],
+            'unconvertedCurrencies' => $totals['unconvertedCurrencies'],
             'entries' => $entries,
             'createdAt' => $contact->created_at?->toIso8601String(),
             'updatedAt' => $contact->updated_at?->toIso8601String(),
@@ -223,25 +228,38 @@ class ReceivableService
 
     private function totalsFromEntries(array $entries): array
     {
+        $converter = new HufConverter;
         $totalLent = 0.0;
         $totalRepaid = 0.0;
+        $unconverted = [];
 
         foreach ($entries as $entry) {
-            $amount = (float) ($entry['amount'] ?? 0);
+            $currency = strtoupper(trim((string) ($entry['currency'] ?? 'HUF'))) ?: 'HUF';
+            $amountHuf = $converter->toHuf((float) ($entry['amount'] ?? 0), $currency);
+            if ($amountHuf === null) {
+                // No known rate: exclude from HUF totals and say so,
+                // instead of silently counting it 1:1.
+                $unconverted[$currency] = true;
+
+                continue;
+            }
             if (($entry['entryType'] ?? '') === 'repaid') {
-                $totalRepaid += $amount;
+                $totalRepaid += $amountHuf;
             } else {
-                $totalLent += $amount;
+                $totalLent += $amountHuf;
             }
         }
 
         $outstanding = round($totalLent - $totalRepaid, 2);
+        $unconvertedCurrencies = array_keys($unconverted);
 
         return [
             'totalLent' => round($totalLent, 2),
             'totalRepaid' => round($totalRepaid, 2),
             'outstanding' => $outstanding,
-            'isSettled' => $outstanding <= 0.005 && ($totalLent > 0 || $totalRepaid > 0),
+            'isSettled' => $unconvertedCurrencies === []
+                && $outstanding <= 0.005 && ($totalLent > 0 || $totalRepaid > 0),
+            'unconvertedCurrencies' => $unconvertedCurrencies,
         ];
     }
 
@@ -250,10 +268,15 @@ class ReceivableService
         $totalLent = 0.0;
         $totalRepaid = 0.0;
         $openContactCount = 0;
+        $unconverted = [];
 
         foreach ($contacts as $contact) {
+            // Contact totals are already HUF-converted.
             $totalLent += (float) ($contact['totalLent'] ?? 0);
             $totalRepaid += (float) ($contact['totalRepaid'] ?? 0);
+            foreach ($contact['unconvertedCurrencies'] ?? [] as $currency) {
+                $unconverted[$currency] = true;
+            }
             if (! ($contact['isSettled'] ?? true) && ((float) ($contact['outstanding'] ?? 0)) > 0.005) {
                 $openContactCount++;
             }
@@ -267,6 +290,8 @@ class ReceivableService
             'totalOutstanding' => max(0, $totalOutstanding),
             'openContactCount' => $openContactCount,
             'contactCount' => count($contacts),
+            'currency' => 'HUF',
+            'unconvertedCurrencies' => array_keys($unconverted),
         ];
     }
 }

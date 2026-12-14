@@ -15,7 +15,7 @@ class StoreBusinessOrderRequest extends FormRequest
     {
         return [
             'customerName' => 'required',
-            'amount' => 'required|numeric',
+            'amount' => 'required|numeric|min:0.01',
             'date' => 'required|date',
             'channel' => 'nullable|string',
             'paymentMethod' => 'nullable|string',

@@ -9,6 +9,7 @@ use App\Models\Utility;
 use App\Models\UtilitySettlement;
 use App\Support\AccessControl;
 use App\Support\MonthDates;
+use Illuminate\Support\Facades\DB;
 
 class UtilityService
 {
@@ -52,6 +53,8 @@ class UtilityService
 
         $bills = Utility::where('household_id', $householdId)
             ->orderBy('due_date', 'desc')
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->get()
             ->filter(fn (Utility $u) => ! UtilityBalanceService::isLegacySettlementBill($u, $household, $this->crypto))
             ->map(fn (Utility $u) => $this->crypto->formatUtility($u, $household))
@@ -136,6 +139,21 @@ class UtilityService
     }
 
     public function settleMonth(Household $household, User $user, array $validated): array
+    {
+        // Double-click / concurrent submit guard: the whole settlement
+        // (transaction row + manual balance adjustment + settlement row)
+        // is atomic and serialized on the household row. Previously a
+        // second submit passed the exists() check, created a second
+        // transaction and adjusted the balance again before the unique
+        // key on utility_settlements finally rejected it.
+        return DB::transaction(function () use ($household, $user, $validated) {
+            Household::query()->whereKey($household->id)->lockForUpdate()->first();
+
+            return $this->settleMonthLocked($household, $user, $validated);
+        });
+    }
+
+    private function settleMonthLocked(Household $household, User $user, array $validated): array
     {
         if (! $household->utility_split_enabled) {
             throw new \InvalidArgumentException('A rezsi megosztás nincs bekapcsolva.');
@@ -245,6 +263,15 @@ class UtilityService
     }
 
     public function unsettleMonth(Household $household, array $validated): array
+    {
+        return DB::transaction(function () use ($household, $validated) {
+            Household::query()->whereKey($household->id)->lockForUpdate()->first();
+
+            return $this->unsettleMonthLocked($household, $validated);
+        });
+    }
+
+    private function unsettleMonthLocked(Household $household, array $validated): array
     {
         $settlement = UtilitySettlement::where('household_id', $household->id)
             ->where('year', $validated['year'])

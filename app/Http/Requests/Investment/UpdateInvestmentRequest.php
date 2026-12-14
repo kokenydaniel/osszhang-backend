@@ -16,7 +16,7 @@ class UpdateInvestmentRequest extends FormRequest
         return [
             'name' => 'sometimes|string|max:255',
             'type' => 'sometimes|string',
-            'principalAmount' => 'sometimes|numeric|min:0',
+            'principalAmount' => 'sometimes|numeric|min:0.01',
             'annualInterestRate' => 'sometimes|numeric|min:0|max:100',
             'purchaseDate' => 'sometimes|date',
             'maturityDate' => 'nullable|date',

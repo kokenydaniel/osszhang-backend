@@ -10,7 +10,12 @@ class BusinessTaxRevenue
 {
     public static function orderQualifiesAsDocumented(BusinessOrder $order, array $resolved): bool
     {
-        if ((float) $order->amount <= 0) {
+        // Encrypted orders keep 0 in the amount column; the real amount
+        // only exists in the decrypted payload, so filter on that.
+        $amount = array_key_exists('amount', $resolved)
+            ? (float) $resolved['amount']
+            : (float) $order->amount;
+        if ($amount <= 0) {
             return false;
         }
 
@@ -55,15 +60,19 @@ class BusinessTaxRevenue
 
     public static function countsAsRevenue(BusinessOrder $order, Household $household, EncryptedRecordService $crypto, string $revenueBasis): bool
     {
-        if ((float) $order->amount <= 0) {
+        // Decrypt first: the amount column is a 0 placeholder for
+        // encrypted orders, filtering on it dropped every order.
+        $resolved = $crypto->businessOrderResolved($order, $household);
+        $amount = array_key_exists('amount', $resolved)
+            ? (float) $resolved['amount']
+            : (float) $order->amount;
+        if ($amount <= 0) {
             return false;
         }
 
         if ($revenueBasis === 'all_orders') {
             return true;
         }
-
-        $resolved = $crypto->businessOrderResolved($order, $household);
 
         return self::orderQualifiesAsDocumented($order, $resolved);
     }

@@ -29,6 +29,7 @@ class TravelEligibleSavingsCalculator
         $items = [];
         $countInSavingsTotal = 0.0;
         $excludedItems = [];
+        $unconvertedCurrencies = [];
 
         $savings = Saving::query()
             ->accessibleTo($user)
@@ -48,8 +49,27 @@ class TravelEligibleSavingsCalculator
                 continue;
             }
 
-            $amountHuf = round($converter->toHuf($nativeAmount, $currency), 2);
+            $converted = $converter->toHuf($nativeAmount, $currency);
+            if ($converted === null) {
+                // Unknown currency: never count it 1:1 as HUF.
+                $unconvertedCurrencies[$currency] = true;
+
+                continue;
+            }
+            $amountHuf = round($converted, 2);
             $item = $this->buildSavingItem($formatted, $saving, $nativeAmount, $currency, $amountHuf);
+
+            if (($saving->type ?? Saving::TYPE_ACCOUNT) === Saving::TYPE_GOAL) {
+                // A goal is an earmark on money that already sits in the
+                // main balance / a savings account. Adding it on top of
+                // disposable_remaining and account balances counted the
+                // same money twice, so goals are listed as excluded and
+                // do not increase the available total.
+                $item['reason'] = 'goal_earmark';
+                $excludedItems[] = $item;
+
+                continue;
+            }
 
             $countInSavingsTotal += $amountHuf;
             $exclusionReason = $this->travelExclusionReason($formatted, $separateOwner, isInvestment: false);
@@ -117,6 +137,7 @@ class TravelEligibleSavingsCalculator
             'excluded_items' => $excludedItems,
             'excluded_total_huf' => $excludedTotal,
             'exchange_rates_huf_per_unit' => $converter->rates(),
+            'unconverted_currencies' => array_keys($unconvertedCurrencies),
         ];
     }
 
@@ -179,10 +200,7 @@ class TravelEligibleSavingsCalculator
     {
         $ledger = $formatted['ledger'] ?? [];
         if (is_array($ledger) && $ledger !== []) {
-            if (($saving->type ?? Saving::TYPE_ACCOUNT) === Saving::TYPE_GOAL) {
-                return (float) collect($ledger)->sum(fn ($entry) => abs((float) ($entry['amount'] ?? 0)));
-            }
-
+            // Signed movements for accounts and goals alike.
             return (float) collect($ledger)->sum(fn ($entry) => (float) ($entry['amount'] ?? 0));
         }
 

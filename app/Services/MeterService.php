@@ -49,7 +49,7 @@ class MeterService
     public function listForHousehold(Household $household): array
     {
         return Meter::where('household_id', $household->id)
-            ->with(['readings' => fn ($q) => $q->orderBy('date', 'desc')])
+            ->with(['readings' => fn ($q) => $q->orderBy('date', 'desc')->orderBy('created_at', 'desc')->orderBy('id', 'desc')])
             ->get()
             ->map(fn ($m) => $this->crypto->formatMeter($m, $household))
             ->all();
@@ -60,7 +60,7 @@ class MeterService
         $meter = new Meter([
             'household_id' => $household->id,
             'unit' => $validated['unit'],
-            'icon' => '📊',
+            'icon' => 'gauge',
         ]);
         $this->crypto->persistMeter($meter, $household, [
             'name' => $validated['name'],
@@ -74,7 +74,7 @@ class MeterService
     public function show(Household $household, int|string $id): array
     {
         $meter = Meter::where('household_id', $household->id)
-            ->with(['readings' => fn ($q) => $q->orderBy('date', 'desc')])
+            ->with(['readings' => fn ($q) => $q->orderBy('date', 'desc')->orderBy('created_at', 'desc')->orderBy('id', 'desc')])
             ->findOrFail($id);
 
         return $this->crypto->formatMeter($meter, $household);
@@ -104,7 +104,7 @@ class MeterService
         $this->recalculateConsumptions($meter->id, $household);
 
         return $this->crypto->formatMeter(
-            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')]),
+            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')->orderBy('created_at', 'desc')->orderBy('id', 'desc')]),
             $household,
         );
     }
@@ -135,7 +135,7 @@ class MeterService
         $this->recalculateConsumptions($meter->id, $household);
 
         return $this->crypto->formatMeter(
-            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')]),
+            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')->orderBy('created_at', 'desc')->orderBy('id', 'desc')]),
             $household,
         );
     }
@@ -148,7 +148,7 @@ class MeterService
         $this->recalculateConsumptions($meter->id, $household);
 
         return $this->crypto->formatMeter(
-            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')]),
+            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')->orderBy('created_at', 'desc')->orderBy('id', 'desc')]),
             $household,
         );
     }
@@ -161,7 +161,7 @@ class MeterService
         $this->recalculateConsumptions($meter->id, $household);
 
         return $this->crypto->formatMeter(
-            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')]),
+            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')->orderBy('created_at', 'desc')->orderBy('id', 'desc')]),
             $household,
         );
     }

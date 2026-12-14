@@ -32,7 +32,7 @@ class Transaction extends Model
 
     public function items(): HasMany
     {
-        return $this->hasMany(LedgerEntry::class);
+        return $this->hasMany(LedgerEntry::class)->orderByDesc('date')->orderByDesc('created_at')->orderByDesc('id');
     }
 
     public function scopeAccessibleTo(Builder $query, User $user): Builder

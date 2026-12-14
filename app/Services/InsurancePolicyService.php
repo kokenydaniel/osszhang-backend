@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Household;
 use App\Models\InsurancePolicy;
 use App\Models\User;
+use App\Support\HufConverter;
 use App\Support\InsuranceSettings;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -207,6 +208,10 @@ class InsurancePolicyService
             $paymentAmount = round($annual / $periods, 2);
         }
 
+        // HUF equivalents for cross-policy sums; null when the policy
+        // currency has no known rate (never silently 1:1).
+        $annualHuf = (new HufConverter)->toHuf($annual, (string) ($p->currency ?: 'HUF'));
+
         return [
             'id' => $p->id,
             'name' => $p->name,
@@ -214,6 +219,8 @@ class InsurancePolicyService
             'policyKind' => (string) ($p->policy_kind ?? 'general'),
             'annualPremium' => round($annual, 2),
             'monthlyPremium' => $annual > 0 ? round($annual / 12, 2) : 0,
+            'annualPremiumHuf' => $annualHuf !== null ? round($annualHuf, 2) : null,
+            'monthlyPremiumHuf' => $annualHuf !== null && $annualHuf > 0 ? round($annualHuf / 12, 2) : ($annualHuf !== null ? 0 : null),
             'fundValue' => $p->fund_value !== null ? round((float) $p->fund_value, 2) : null,
             'premiumFree' => (bool) $p->premium_free,
             'paymentFrequency' => (string) ($p->payment_frequency ?? 'annual'),

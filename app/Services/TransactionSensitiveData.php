@@ -58,12 +58,14 @@ class TransactionSensitiveData
             'isBudget' => (bool) $transaction->is_budget,
             'isReserve' => (bool) $transaction->is_reserve,
             'currency' => (string) ($transaction->currency ?? 'HUF'),
-            'subItems' => collect($sensitive['subItems'] ?? [])->map(fn ($i) => [
-                'id' => $i['id'] ?? 0,
-                'date' => $i['date'],
-                'amount' => (float) $i['amount'],
-                'reason' => $i['reason'],
-            ])->values()->all(),
+            'subItems' => collect($sensitive['subItems'] ?? [])
+                ->sortByDesc(fn ($i) => [($i['date'] ?? ''), (int) ($i['id'] ?? 0)])
+                ->map(fn ($i) => [
+                    'id' => $i['id'] ?? 0,
+                    'date' => $i['date'],
+                    'amount' => (float) $i['amount'],
+                    'reason' => $i['reason'],
+                ])->values()->all(),
         ];
     }
 
@@ -92,7 +94,7 @@ class TransactionSensitiveData
         $sensitive = $this->resolve($transaction, $household);
         $subItems = $sensitive['subItems'] ?? [];
         if ($transaction->is_budget && count($subItems) > 0) {
-            return (float) collect($subItems)->sum(fn ($i) => abs((float) ($i['amount'] ?? 0)));
+            return (float) collect($subItems)->sum(fn ($i) => (float) ($i['amount'] ?? 0));
         }
 
         return $transaction->paid_date ? (float) ($sensitive['amount'] ?? 0) : 0.0;
@@ -103,7 +105,7 @@ class TransactionSensitiveData
         $sensitive = $this->resolve($transaction, $household);
         $subItems = $sensitive['subItems'] ?? [];
         if ($transaction->is_budget && count($subItems) > 0) {
-            return (float) collect($subItems)->sum(fn ($i) => abs((float) ($i['amount'] ?? 0)));
+            return (float) collect($subItems)->sum(fn ($i) => (float) ($i['amount'] ?? 0));
         }
 
         return (float) ($sensitive['amount'] ?? 0);

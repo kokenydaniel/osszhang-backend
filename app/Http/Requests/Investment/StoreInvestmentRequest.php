@@ -16,7 +16,7 @@ class StoreInvestmentRequest extends FormRequest
         return [
             'name' => 'required|string|max:255',
             'type' => 'nullable|string',
-            'principalAmount' => 'required|numeric|min:0',
+            'principalAmount' => 'required|numeric|min:0.01',
             'annualInterestRate' => 'required|numeric|min:0|max:100',
             'purchaseDate' => 'required|date',
             'maturityDate' => 'nullable|date',

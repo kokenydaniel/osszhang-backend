@@ -59,9 +59,7 @@ class SavingRecordFormatter extends AbstractEncryptedRecordFormatter
             ? $saving->ledger->map(fn (LedgerEntry $e) => $this->formatLedgerEntry($e, $household))->values()->all()
             : [];
 
-        $currentAmount = ($saving->type ?? Saving::TYPE_ACCOUNT) === Saving::TYPE_GOAL
-            ? $this->goalLedgerTotal($saving, $household)
-            : (float) $saving->current_amount;
+        $currentAmount = $this->ledgerTotal($saving, $household);
 
         return [
             'id' => $saving->id,
@@ -85,18 +83,27 @@ class SavingRecordFormatter extends AbstractEncryptedRecordFormatter
         ];
     }
 
-    private function goalLedgerTotal(Saving $saving, Household $household): float
+    /**
+     * Balance = signed sum of movements (withdrawals are negative) for
+     * accounts and goals alike. The stored current_amount is only a
+     * fallback when movements were not loaded, or for a legacy account
+     * that has a manual balance but no movements recorded yet. A goal
+     * with no movements is 0.
+     */
+    private function ledgerTotal(Saving $saving, Household $household): float
     {
         if (! $saving->relationLoaded('ledger')) {
             return (float) $saving->current_amount;
         }
 
         if ($saving->ledger->isEmpty()) {
-            return 0.0;
+            return ($saving->type ?? Saving::TYPE_ACCOUNT) === Saving::TYPE_GOAL
+                ? 0.0
+                : (float) $saving->current_amount;
         }
 
         return (float) $saving->ledger->sum(
-            fn (LedgerEntry $entry) => abs((float) ($this->ledgerResolved($entry, $household)['amount'] ?? 0)),
+            fn (LedgerEntry $entry) => (float) ($this->ledgerResolved($entry, $household)['amount'] ?? 0),
         );
     }
 

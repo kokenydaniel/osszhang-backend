@@ -28,7 +28,18 @@ class HufConverter
         }
     }
 
-    public function toHuf(float $amount, string $currency): float
+    public function hasRate(string $currency): bool
+    {
+        $currency = strtoupper(trim($currency)) ?: 'HUF';
+
+        return $currency === 'HUF' || (float) ($this->rates[$currency] ?? 0) > 0;
+    }
+
+    /**
+     * Convert to HUF, or null when the currency has no known rate.
+     * Unknown currencies must never be summed silently at 1:1.
+     */
+    public function toHuf(float $amount, string $currency): ?float
     {
         $currency = strtoupper(trim($currency)) ?: 'HUF';
         if ($currency === 'HUF') {
@@ -37,7 +48,29 @@ class HufConverter
 
         $perUnit = (float) ($this->rates[$currency] ?? 0);
 
-        return $perUnit > 0 ? $amount * $perUnit : $amount;
+        return $perUnit > 0 ? $amount * $perUnit : null;
+    }
+
+    /** Convert between two currencies via HUF, or null if either rate is unknown. */
+    public function convert(float $amount, string $from, string $to): ?float
+    {
+        $from = strtoupper(trim($from)) ?: 'HUF';
+        $to = strtoupper(trim($to)) ?: 'HUF';
+        if ($from === $to) {
+            return $amount;
+        }
+
+        $huf = $this->toHuf($amount, $from);
+        if ($huf === null) {
+            return null;
+        }
+        if ($to === 'HUF') {
+            return $huf;
+        }
+
+        $perUnit = (float) ($this->rates[$to] ?? 0);
+
+        return $perUnit > 0 ? $huf / $perUnit : null;
     }
 
     public function rates(): array

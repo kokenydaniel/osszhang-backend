@@ -17,7 +17,7 @@ class StoreTransactionRequest extends FormRequest
             'type' => 'required|in:income,expense',
             'description' => 'required|string|max:255',
             'category' => 'required|string|max:255',
-            'amount' => 'required|numeric',
+            'amount' => 'required|numeric|min:0.01',
             'dueDate' => 'required|date',
             'paidDate' => 'nullable|date',
             'isBudget' => 'boolean',

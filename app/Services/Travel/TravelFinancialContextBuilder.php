@@ -52,16 +52,10 @@ class TravelFinancialContextBuilder
             ->with('items')
             ->get();
 
-        $lockedSavings = (float) Saving::query()
-            ->accessibleTo($user)
-            ->where('wallet_id', $wallet->id)
-            ->where('count_in_savings', true)
-            ->get()
-            ->sum(function (Saving $s) use ($household) {
-                $formatted = $this->crypto->formatSaving($s, $household);
-
-                return (float) ($formatted['current_amount'] ?? 0);
-            });
+        // Converted (HUF) total of count-in-savings accounts/investments.
+        // Previously this summed raw native amounts across currencies
+        // and added goal earmarks on top of account balances.
+        $lockedSavings = (float) $eligibleSavings['count_in_savings_total_huf'];
 
         $savingsGoals = Saving::query()
             ->accessibleTo($user)
@@ -120,6 +114,7 @@ class TravelFinancialContextBuilder
             'travel_excluded_savings_huf' => (float) $eligibleSavings['excluded_total_huf'],
             'exchange_rates_huf_per_unit' => $eligibleSavings['exchange_rates_huf_per_unit'],
             'available_for_trip_huf' => $availableForTrip,
+            'unconverted_currencies' => $eligibleSavings['unconverted_currencies'] ?? [],
             'monthly_balance' => (float) $cashflowMetrics['monthly_balance'],
             'income_received' => (float) $cashflowMetrics['income_received'],
             'spent_this_month' => (float) $cashflowMetrics['spent_this_month'],
