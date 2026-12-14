@@ -51,6 +51,9 @@ class SavingService
             'travel_plan_id' => isset($validated['travelPlanId']) ? (int) $validated['travelPlanId'] : null,
             'type' => $type,
             'count_in_savings' => $validated['count_in_savings'] ?? true,
+            'tax_advantage_type' => in_array($validated['tax_advantage_type'] ?? null, Saving::TAX_ADVANTAGE_TYPES, true)
+                ? $validated['tax_advantage_type']
+                : null,
             'goal_amount' => $isGoal ? (float) ($validated['goal_amount'] ?? 0) : 0,
             'current_amount' => $isGoal ? (float) ($validated['current_amount'] ?? 0) : 0,
             'target_date' => $isGoal ? ($validated['target_date'] ?? null) : null,
@@ -154,6 +157,11 @@ class SavingService
         }
         if (array_key_exists('count_in_savings', $validated)) {
             $saving->count_in_savings = $validated['count_in_savings'];
+        }
+        if (array_key_exists('tax_advantage_type', $validated)) {
+            $saving->tax_advantage_type = in_array($validated['tax_advantage_type'], Saving::TAX_ADVANTAGE_TYPES, true)
+                ? $validated['tax_advantage_type']
+                : null;
         }
         if (array_key_exists('goal_amount', $validated)) {
             $saving->goal_amount = (float) $validated['goal_amount'];
