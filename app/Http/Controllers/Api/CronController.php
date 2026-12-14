@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\Bank\BankSyncService;
 use App\Services\MaintenanceCronService;
 use App\Services\PushNotifications\DailyPushSummaryService;
 use Illuminate\Http\JsonResponse;
@@ -46,6 +47,22 @@ class CronController extends Controller
      * fail visibly without curl retrying a half-completed run); 500 only
      * when a whole section blew up.
      */
+    /**
+     * Daily MBH balance sync + consent-expiry push reminders. Counters
+     * only in the response (never amounts). not_configured is a normal
+     * 200 state until the Enable Banking secrets are set; per-connection
+     * failures flip ok=false without failing the whole run.
+     */
+    public function bankSync(BankSyncService $bank): JsonResponse
+    {
+        $result = $bank->runCron();
+
+        return response()->json([
+            'ok' => ($result['failed'] ?? 0) === 0,
+            'bank' => $result,
+        ]);
+    }
+
     public function maintenance(MaintenanceCronService $maintenance): JsonResponse
     {
         $result = $maintenance->run();

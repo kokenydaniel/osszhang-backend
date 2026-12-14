@@ -10,6 +10,7 @@ use App\Http\Requests\Household\UpdateMemberRequest;
 use App\Http\Resources\UserResource;
 use App\Models\Household;
 use App\Models\User;
+use App\Services\Bank\BankSyncService;
 use App\Support\AccessControl;
 use App\Support\IntegrationUrlGuard;
 use App\Support\PlatformModules;
@@ -34,6 +35,7 @@ class HouseholdService
 {
     public function __construct(
         private readonly EncryptedRecordService $crypto,
+        private readonly BankSyncService $bankSync,
     ) {}
 
     public function show(Household $household): Household
@@ -61,9 +63,12 @@ class HouseholdService
             $data['name'] = $request->name;
         }
         if ($request->has('manual_balance')) {
-            app(WalletProvisioningService::class)
-                ->sharedWalletForHousehold($household)
-                ->update(['manual_balance' => (float) $request->manual_balance]);
+            $sharedWallet = app(WalletProvisioningService::class)
+                ->sharedWalletForHousehold($household);
+            $sharedWallet->update(['manual_balance' => (float) $request->manual_balance]);
+            // Same pin as the wallet endpoint: a manual edit on a
+            // bank-connected wallet turns the override on.
+            $this->bankSync->markManualEdit($sharedWallet->fresh());
         }
         foreach (['budget', 'savings', 'debts', 'utilities', 'meters', 'business', 'pocket_money', 'insurance', 'rental', 'receivables', 'travel_planner'] as $module) {
             $key = "{$module}_enabled";

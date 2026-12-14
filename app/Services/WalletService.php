@@ -8,6 +8,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Models\UtilitySettlement;
 use App\Models\Wallet;
+use App\Services\Bank\BankSyncService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -17,6 +18,7 @@ class WalletService
 {
     public function __construct(
         private readonly UtilitySettlementService $utilitySettlements,
+        private readonly BankSyncService $bankSync,
     ) {}
 
     public function listAccessible(User $user): array
@@ -83,6 +85,11 @@ class WalletService
         }
 
         $wallet->update(['manual_balance' => $manualBalance]);
+
+        // If this wallet is bank-connected, the manual figure is pinned:
+        // later syncs refresh the bank cache but must not overwrite it
+        // until the user turns the override off.
+        $this->bankSync->markManualEdit($wallet->fresh());
 
         return (new WalletResource($wallet->fresh()))->resolve();
     }

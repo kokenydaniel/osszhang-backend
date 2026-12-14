@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\AIFinanceController;
 use App\Http\Controllers\Api\AiTravelController;
 use App\Http\Controllers\Api\AttachmentController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BankConnectionController;
 use App\Http\Controllers\Api\BusinessDocumentController;
 use App\Http\Controllers\Api\BusinessOrderController;
 use App\Http\Controllers\Api\CronController;
@@ -58,6 +59,12 @@ Route::post('/cron/maintenance', [CronController::class, 'maintenance'])
     ->middleware('cron.secret');
 
 Route::post('/cron/push-reminders', [CronController::class, 'pushReminders'])
+    ->middleware('cron.secret');
+
+// Daily MBH balance sync + consent-expiry reminders (Enable Banking).
+// Deliberately separate from maintenance: calling this never triggers
+// Shopify sync or the daily push summary.
+Route::post('/cron/bank-sync', [CronController::class, 'bankSync'])
     ->middleware('cron.secret');
 
 Route::middleware(['auth:sanctum', 'platform.admin'])->prefix('admin')->group(function () {
@@ -151,6 +158,23 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
 
     Route::apiResource('wallets', WalletController::class)->except(['show']);
     Route::put('/wallets/{wallet}/manual-balance', [WalletController::class, 'updateManualBalance']);
+
+    // MBH balance sync (Enable Banking). Status stays readable when the
+    // server side is not configured yet (setup steps + redirect URL);
+    // the action endpoints answer 503 bank_not_configured then.
+    Route::get('/bank/status', [BankConnectionController::class, 'status']);
+    Route::get('/bank/aspsps', [BankConnectionController::class, 'aspsps'])
+        ->middleware('throttle:bank-sync');
+    Route::post('/bank/auth', [BankConnectionController::class, 'auth'])
+        ->middleware('throttle:bank-sync');
+    Route::post('/bank/callback', [BankConnectionController::class, 'callback'])
+        ->middleware('throttle:bank-sync');
+    Route::post('/bank/sync', [BankConnectionController::class, 'sync'])
+        ->middleware('throttle:bank-sync');
+    Route::post('/bank/manual-override', [BankConnectionController::class, 'manualOverride'])
+        ->middleware('throttle:bank-sync');
+    Route::delete('/bank/connection', [BankConnectionController::class, 'destroy'])
+        ->middleware('throttle:bank-sync');
 
     Route::get('/subscription/billing', [SubscriptionController::class, 'billing']);
     Route::get('/subscription/invoices/{invoice}/download', [SubscriptionController::class, 'downloadInvoice']);

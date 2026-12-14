@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Validation\ValidationException;
 
 class Wallet extends Model
@@ -19,11 +20,18 @@ class Wallet extends Model
         'owner_id',
         'is_shared',
         'manual_balance',
+        'bank_balance',
+        'bank_balance_synced_at',
+        'balance_source',
+        'manual_override',
     ];
 
     protected $casts = [
         'is_shared' => 'boolean',
         'manual_balance' => 'float',
+        'bank_balance' => 'float',
+        'bank_balance_synced_at' => 'datetime',
+        'manual_override' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -51,6 +59,11 @@ class Wallet extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');
+    }
+
+    public function bankConnection(): HasOne
+    {
+        return $this->hasOne(BankConnection::class);
     }
 
     public function transactions(): HasMany
