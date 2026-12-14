@@ -4,11 +4,11 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Enable Banking (MBH balance sync)
+    | Enable Banking (Bank balance sync)
     |--------------------------------------------------------------------------
     |
     | Restricted-production / own-account use only: the household connects
-    | its own MBH account and the app reads the balance (no transactions).
+    | its own bank account and the app reads the balance (no transactions).
     | The application id and the RSA private key come from the Enable
     | Banking control panel; on Fly they must be set as secrets, never
     | committed. The private key may be stored as a real PEM block or with

@@ -61,7 +61,7 @@ Route::post('/cron/maintenance', [CronController::class, 'maintenance'])
 Route::post('/cron/push-reminders', [CronController::class, 'pushReminders'])
     ->middleware('cron.secret');
 
-// Daily MBH balance sync + consent-expiry reminders (Enable Banking).
+// Daily Bank balance sync + consent-expiry reminders (Enable Banking).
 // Deliberately separate from maintenance: calling this never triggers
 // Shopify sync or the daily push summary.
 Route::post('/cron/bank-sync', [CronController::class, 'bankSync'])
@@ -159,7 +159,7 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     Route::apiResource('wallets', WalletController::class)->except(['show']);
     Route::put('/wallets/{wallet}/manual-balance', [WalletController::class, 'updateManualBalance']);
 
-    // MBH balance sync (Enable Banking). Status stays readable when the
+    // Bank balance sync (Enable Banking). Status stays readable when the
     // server side is not configured yet (setup steps + redirect URL);
     // the action endpoints answer 503 bank_not_configured then.
     Route::get('/bank/status', [BankConnectionController::class, 'status']);

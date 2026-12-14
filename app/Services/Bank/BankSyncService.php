@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
- * MBH balance sync orchestration on top of EnableBankingClient.
+ * Bank balance sync orchestration on top of EnableBankingClient.
  *
  * Invariants:
  *  - every query is scoped to the caller's household;
@@ -102,18 +102,17 @@ class BankSyncService
             'Hozz létre Enable Banking alkalmazást (restricted production, saját számla), és regisztráld benne ezt az átirányítási címet: '.$redirectUrl,
             'Állítsd be a szerveren titokként: ENABLE_BANKING_APP_ID és ENABLE_BANKING_PRIVATE_KEY (a privát kulcs PEM formában, egysoros titokban \\n elválasztókkal is megadható).',
             'Opcionálisan: ENABLE_BANKING_REDIRECT_URL, ha nem az alapértelmezett frontend-callback cím kell.',
-            'Ezután itt, a Beállításokban csatlakoztatható az MBH-számla; az engedély legfeljebb 180 napig érvényes, lejárat előtt emlékeztetőt küldünk.',
+            'Ezután itt, a Beállításokban csatlakoztatható a bankszámla; az engedély legfeljebb 180 napig érvényes, lejárat előtt emlékeztetőt küldünk.',
         ];
     }
 
     // ------------------------------------------------------------------
-    // ASPSPs (MBH + predecessors only)
+    // ASPSPs (all Hungarian personal banks)
     // ------------------------------------------------------------------
 
     /**
-     * Hungarian personal ASPSPs that belong to MBH Bank or one of its
-     * predecessors (MKB, Takarékbank, Budapest Bank) — the account may
-     * still be registered under the predecessor's name at Enable Banking.
+     * All Hungarian personal ASPSPs offered by Enable Banking. The user
+     * picks their own bank; nothing here assumes a specific institution.
      *
      * @return array<int, array{name: string, country: string, maximum_consent_validity: ?int}>
      */
@@ -121,19 +120,15 @@ class BankSyncService
     {
         $this->assertConfigured();
 
-        $filtered = [];
+        $banks = [];
         foreach ($this->client->aspsps('HU', 'personal') as $aspsp) {
             $name = $aspsp['name'] ?? null;
             $country = strtoupper((string) ($aspsp['country'] ?? 'HU'));
             if (! is_string($name) || $name === '' || $country !== 'HU') {
                 continue;
             }
-            if (! $this->isMbhAspsp($name)) {
-                continue;
-            }
-
             $maxValidity = $aspsp['maximum_consent_validity'] ?? null;
-            $filtered[] = [
+            $banks[$name] = [
                 'name' => $name,
                 'country' => $country,
                 'maximum_consent_validity' => is_numeric($maxValidity)
@@ -142,26 +137,10 @@ class BankSyncService
             ];
         }
 
-        return $filtered;
-    }
+        $banks = array_values($banks);
+        usort($banks, fn (array $a, array $b) => strcasecmp($a['name'], $b['name']));
 
-    private function isMbhAspsp(string $name): bool
-    {
-        // Accent-insensitive, punctuation-insensitive matching so e.g.
-        // "Takarékbank Zrt.", "MBH Bank" and "Budapest Bank" all match,
-        // while unrelated banks do not.
-        $normalized = Str::lower(Str::ascii($name));
-        $normalized = preg_replace('/[^a-z0-9]+/', ' ', $normalized) ?? '';
-        $normalized = ' '.trim(preg_replace('/\s+/', ' ', $normalized) ?? '').' ';
-
-        foreach (['mbh', 'mkb', 'takarek', 'budapest bank'] as $needle) {
-            if (str_contains($normalized, ' '.$needle.' ')
-                || str_contains($normalized, ' '.$needle)) {
-                return true;
-            }
-        }
-
-        return false;
+        return $banks;
     }
 
     // ------------------------------------------------------------------
@@ -169,7 +148,7 @@ class BankSyncService
     // ------------------------------------------------------------------
 
     /**
-     * Validate the chosen bank against the live MBH list, stash a
+     * Validate the chosen bank against the live bank list, stash a
      * single-use state bound to household+user+bank+wallet for 10
      * minutes, and return the bank URL to redirect to.
      *
@@ -188,7 +167,7 @@ class BankSyncService
         if ($aspsp === null) {
             throw new EnableBankingException(
                 'bank_aspsp_not_supported',
-                'Ez a bank nem érhető el MBH-kapcsolatként. Válassz a listából.',
+                'Ez a bank nem érhető el banki kapcsolatként. Válassz a listából.',
                 422,
             );
         }
@@ -777,8 +756,8 @@ class BankSyncService
         }
 
         $body = $daysLeft === 0
-            ? 'Az MBH banki kapcsolat engedélye ma lejár. Újítsd meg a Beállításokban, hogy az egyenleg tovább szinkronizáljon.'
-            : 'Az MBH banki kapcsolat engedélye '.$daysLeft.' nap múlva lejár. Újítsd meg a Beállításokban, hogy az egyenleg tovább szinkronizáljon.';
+            ? 'A banki kapcsolat engedélye ma lejár. Újítsd meg a Beállításokban, hogy az egyenleg tovább szinkronizáljon.'
+            : 'A banki kapcsolat engedélye '.$daysLeft.' nap múlva lejár. Újítsd meg a Beállításokban, hogy az egyenleg tovább szinkronizáljon.';
 
         $payload = new PushPayload(
             title: 'Összhang – banki kapcsolat lejár',
