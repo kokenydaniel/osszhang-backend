@@ -105,6 +105,16 @@ class InsurancePolicyService
         if ($this->hasValidatedKey($validated, 'fundValue', 'fund_value')) {
             $payload['fund_value'] = $this->validatedValue($validated, 'fundValue', 'fund_value');
         }
+        foreach ([
+            ['coverageAmount', 'coverage_amount'],
+            ['replacementValue', 'replacement_value'],
+            ['annualIncome', 'annual_income'],
+        ] as [$camel, $snake]) {
+            if ($this->hasValidatedKey($validated, $camel, $snake)) {
+                $value = $this->validatedValue($validated, $camel, $snake);
+                $payload[$snake] = $value === null ? null : (float) $value;
+            }
+        }
         if ($this->hasValidatedKey($validated, 'premiumFree', 'premium_free')) {
             $payload['premium_free'] = (bool) $this->validatedValue($validated, 'premiumFree', 'premium_free', false);
         }
@@ -222,6 +232,9 @@ class InsurancePolicyService
             'annualPremiumHuf' => $annualHuf !== null ? round($annualHuf, 2) : null,
             'monthlyPremiumHuf' => $annualHuf !== null && $annualHuf > 0 ? round($annualHuf / 12, 2) : ($annualHuf !== null ? 0 : null),
             'fundValue' => $p->fund_value !== null ? round((float) $p->fund_value, 2) : null,
+            'coverageAmount' => $p->coverage_amount !== null ? round((float) $p->coverage_amount, 2) : null,
+            'replacementValue' => $p->replacement_value !== null ? round((float) $p->replacement_value, 2) : null,
+            'annualIncome' => $p->annual_income !== null ? round((float) $p->annual_income, 2) : null,
             'premiumFree' => (bool) $p->premium_free,
             'paymentFrequency' => (string) ($p->payment_frequency ?? 'annual'),
             'paymentAmount' => round($paymentAmount, 2),

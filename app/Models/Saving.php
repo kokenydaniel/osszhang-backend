@@ -13,6 +13,9 @@ class Saving extends Model
 
     public const TYPE_GOAL = 'goal';
 
+    /** Tax-advantaged savings kinds (20% SZJA-visszatérítés). */
+    public const TAX_ADVANTAGE_TYPES = ['voluntary_pension', 'health_fund', 'nyesz'];
+
     protected $fillable = [
         'household_id',
         'wallet_id',
@@ -22,6 +25,7 @@ class Saving extends Model
         'currency',
         'owner',
         'count_in_savings',
+        'tax_advantage_type',
         'goal_amount',
         'current_amount',
         'target_date',

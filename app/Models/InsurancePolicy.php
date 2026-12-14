@@ -12,6 +12,7 @@ class InsurancePolicy extends Model
     use SoftDeletes;
     protected $fillable = [
         'household_id', 'name', 'insurer', 'policy_kind', 'annual_premium', 'fund_value',
+        'coverage_amount', 'replacement_value', 'annual_income',
         'premium_free', 'payment_frequency', 'payment_amount', 'currency',
         'renewal_date', 'covered_until', 'notes', 'is_active',
         'budget_sync_enabled', 'budget_start_year', 'budget_start_month', 'budget_due_day',
@@ -21,6 +22,9 @@ class InsurancePolicy extends Model
     protected $casts = [
         'annual_premium' => 'float',
         'fund_value' => 'float',
+        'coverage_amount' => 'float',
+        'replacement_value' => 'float',
+        'annual_income' => 'float',
         'premium_free' => 'boolean',
         'payment_amount' => 'float',
         'renewal_date' => 'date',

@@ -70,6 +70,8 @@ class SavingRecordFormatter extends AbstractEncryptedRecordFormatter
             'currency' => (string) ($s['currency'] ?? ''),
             'owner' => (string) ($s['owner'] ?? ''),
             'count_in_savings' => (bool) $saving->count_in_savings,
+            'taxAdvantageType' => $saving->tax_advantage_type,
+            'tax_advantage_type' => $saving->tax_advantage_type,
             'goalAmount' => (float) $saving->goal_amount,
             'goal_amount' => (float) $saving->goal_amount,
             'currentAmount' => $currentAmount,

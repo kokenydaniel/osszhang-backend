@@ -31,6 +31,7 @@ class SavingController extends Controller
             'currency' => 'sometimes|string',
             'owner' => 'sometimes|string',
             'count_in_savings' => 'sometimes|boolean',
+            'tax_advantage_type' => ['sometimes', 'nullable', Rule::in(Saving::TAX_ADVANTAGE_TYPES)],
             'walletId' => 'sometimes|integer|exists:wallets,id',
         ];
 
@@ -120,6 +121,7 @@ class SavingController extends Controller
             'currency' => 'sometimes|string',
             'owner' => 'sometimes|string',
             'count_in_savings' => 'sometimes|boolean',
+            'tax_advantage_type' => ['sometimes', 'nullable', Rule::in(Saving::TAX_ADVANTAGE_TYPES)],
             'goal_amount' => 'sometimes|numeric|min:0.01',
             'current_amount' => 'sometimes|numeric|min:0',
             'target_date' => 'sometimes|nullable|date',
