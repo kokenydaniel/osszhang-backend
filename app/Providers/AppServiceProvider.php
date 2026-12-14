@@ -122,5 +122,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('ai-generate', fn (Request $request) => Limit::perMinute(10)
             ->by('ai-generate:'.($request->user()?->id ?? $clientIp($request)))
             ->response($tooMany));
+
+        // Bank sync actions each call Enable Banking (and the bank);
+        // 10/minute per user is plenty for connect/sync/disconnect.
+        RateLimiter::for('bank-sync', fn (Request $request) => Limit::perMinute(10)
+            ->by('bank-sync:'.($request->user()?->id ?? $clientIp($request)))
+            ->response($tooMany));
     }
 }
