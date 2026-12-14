@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\InsuranceController;
 use App\Http\Controllers\Api\InvestmentController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\MeterController;
+use App\Http\Controllers\Api\PasskeyController;
 use App\Http\Controllers\Api\PocketMoneyController;
 use App\Http\Controllers\Api\ProductUpdateController;
 use App\Http\Controllers\Api\PushNotificationController;
@@ -39,8 +40,16 @@ use App\Http\Controllers\Api\UtilityController;
 use App\Http\Controllers\Api\WalletController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/register', [AuthController::class, 'register']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+
+// Passkey (Face ID) login: usernameless/discoverable credentials.
+// Public, rate-limited like password login. Password login above always
+// remains as fallback; PASSKEYS_ENABLED=false turns these into 404s.
+Route::post('/passkeys/login/options', [PasskeyController::class, 'loginOptions'])
+    ->middleware('throttle:passkey-login');
+Route::post('/passkeys/login', [PasskeyController::class, 'login'])
+    ->middleware('throttle:passkey-login');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
 
 Route::post('/cron/shopify-sync', [CronController::class, 'shopifySync'])
     ->middleware('cron.secret');
@@ -98,13 +107,26 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/feedback-reports/{feedbackReport}', [FeedbackReportController::class, 'show']);
     Route::post('/feedback-reports/{feedbackReport}/messages', [FeedbackReportController::class, 'storeMessage']);
     Route::post('/feedback-reports', [FeedbackReportController::class, 'store']);
-    Route::post('/help/assistant', [HelpAssistantController::class, 'chat']);
+    Route::post('/help/assistant', [HelpAssistantController::class, 'chat'])->middleware('throttle:help-assistant');
 });
 
 Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::put('/me', [AuthController::class, 'update']);
     Route::post('/me/change-password', [AuthController::class, 'changePassword']);
+
+    // Own passkeys (Face ID) management. Under /me so reader-role
+    // members can manage their own devices too (household.editor
+    // exempts api/me/*); every query is scoped to the caller.
+    Route::get('/me/passkeys', [PasskeyController::class, 'index'])
+        ->middleware('throttle:passkey-manage');
+    Route::post('/me/passkeys/options', [PasskeyController::class, 'registrationOptions'])
+        ->middleware('throttle:passkey-manage');
+    Route::post('/me/passkeys', [PasskeyController::class, 'store'])
+        ->middleware('throttle:passkey-manage');
+    Route::delete('/me/passkeys/{passkeyId}', [PasskeyController::class, 'destroy'])
+        ->middleware('throttle:passkey-manage')
+        ->whereNumber('passkeyId');
     Route::post('/me/product-updates/{productUpdate}/dismiss', [ProductUpdateController::class, 'dismiss']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
@@ -241,18 +263,18 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
 
     Route::apiResource('invitations', InvitationController::class);
 
-    Route::middleware(['tier.feature:ai', 'platform.feature:enable_ai_utility_anomaly'])
+    Route::middleware(['tier.feature:ai', 'platform.feature:enable_ai_utility_anomaly', 'throttle:ai'])
         ->get('/ai/v1/utilities/anomalies', [AIFinanceController::class, 'utilityAnomalies']);
 
-    Route::middleware('premium.ai')->group(function () {
-        Route::post('/ai/query', [AIController::class, 'query']);
+    Route::middleware(['premium.ai', 'throttle:ai'])->group(function () {
+        Route::post('/ai/query', [AIController::class, 'query'])->middleware('throttle:ai-generate');
 
         Route::prefix('ai/v1')->group(function () {
-            Route::post('/transactions/auto-categorize', [AIFinanceController::class, 'autoCategorizeTransaction']);
+            Route::post('/transactions/auto-categorize', [AIFinanceController::class, 'autoCategorizeTransaction'])->middleware('throttle:ai-generate');
             Route::get('/budget/overspend-root-cause', [AIFinanceController::class, 'overspendRootCause']);
             Route::get('/budget/cashflow-forecast', [AIFinanceController::class, 'cashflowForecast']);
-            Route::post('/savings/recommendations', [AIFinanceController::class, 'savingsRecommendations']);
-            Route::post('/debts/optimize', [AIFinanceController::class, 'optimizeDebts']);
+            Route::post('/savings/recommendations', [AIFinanceController::class, 'savingsRecommendations'])->middleware('throttle:ai-generate');
+            Route::post('/debts/optimize', [AIFinanceController::class, 'optimizeDebts'])->middleware('throttle:ai-generate');
             Route::get('/dashboard/weekly-briefing', [AIFinanceController::class, 'weeklyBriefing'])
                 ->middleware('platform.feature:enable_ai_weekly_briefing');
             Route::get('/budget/payment-priority', [AIFinanceController::class, 'paymentPriority'])
@@ -263,11 +285,11 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
                 ->middleware('platform.feature:enable_ai_cost_reduction');
         });
 
-        Route::middleware('platform.feature:enable_ai_cfo')->post('/dashboard/ai-cfo', DashboardAiCfoController::class);
+        Route::middleware(['platform.feature:enable_ai_cfo', 'throttle:ai-generate'])->post('/dashboard/ai-cfo', DashboardAiCfoController::class);
 
         Route::middleware('platform.feature:enable_ai_travel_planner')->prefix('tools/travel')->group(function () {
-            Route::post('/plan', [AiTravelController::class, 'plan']);
-            Route::post('/pdf', [AiTravelController::class, 'pdf']);
+            Route::post('/plan', [AiTravelController::class, 'plan'])->middleware('throttle:ai-generate');
+            Route::post('/pdf', [AiTravelController::class, 'pdf'])->middleware('throttle:ai-generate');
             Route::get('/plans', [AiTravelController::class, 'index']);
             Route::get('/plans/{travelPlan}', [AiTravelController::class, 'show']);
             Route::patch('/plans/{travelPlan}', [AiTravelController::class, 'update']);

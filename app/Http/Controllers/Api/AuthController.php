@@ -47,6 +47,6 @@ class AuthController extends Controller
 
     public function changePassword(ChangePasswordRequest $request)
     {
-        return response()->json($this->authService->changePassword($request->user(), $request->password));
+        return response()->json($this->authService->changePassword($request->user(), (string) $request->current_password, (string) $request->password));
     }
 }

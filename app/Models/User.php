@@ -11,8 +11,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use NotificationChannels\WebPush\HasPushSubscriptions;
+use Laravel\Passkeys\Contracts\PasskeyUser;
+use Laravel\Passkeys\PasskeyAuthenticatable;
 
-class User extends Authenticatable
+class User extends Authenticatable implements PasskeyUser
 {
     protected $fillable = [
         'first_name',
@@ -29,7 +31,21 @@ class User extends Authenticatable
     ];
     protected $hidden = ['password', 'remember_token'];
 
-    use HasApiTokens, Billable, HasFactory, HasPushSubscriptions, Notifiable;
+    use HasApiTokens, Billable, HasFactory, HasPushSubscriptions, Notifiable, PasskeyAuthenticatable;
+
+    /** Shown in the authenticator UI (Face ID prompt / account picker). */
+    public function getPasskeyDisplayName(): string
+    {
+        $name = trim(($this->first_name ?? '').' '.($this->last_name ?? ''));
+
+        return $name !== '' ? $name : (string) $this->username;
+    }
+
+    /** Account identifier shown under the display name in authenticator UIs. */
+    public function getPasskeyUsername(): string
+    {
+        return (string) $this->username;
+    }
 
     public function household()
     {

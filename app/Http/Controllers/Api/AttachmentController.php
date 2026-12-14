@@ -39,7 +39,7 @@ class AttachmentController extends Controller
     {
         abort_if($transaction->household_id !== $request->user()->household_id, 404);
 
-        return response()->json(['data' => $this->attachments->listFor($transaction)]);
+        return response()->json(['data' => $this->attachments->listFor($transaction, $request->user()->household)]);
     }
 
     public function storeForLedgerEntry(Request $request, int $ledgerEntry)
@@ -59,7 +59,7 @@ class AttachmentController extends Controller
         $household = $request->user()->household;
         $entry = $this->attachments->resolveLedgerEntry($household, $ledgerEntry);
 
-        return response()->json(['data' => $this->attachments->listFor($entry)]);
+        return response()->json(['data' => $this->attachments->listFor($entry, $household)]);
     }
 
     public function storeForBudgetLedgerItem(Request $request, int $transaction)
@@ -81,7 +81,7 @@ class AttachmentController extends Controller
         $household = $request->user()->household;
         $entry = $this->attachments->resolveBudgetLedgerItem($household, $transaction, (int) $request->input('item_id'));
 
-        return response()->json(['data' => $this->attachments->listFor($entry)]);
+        return response()->json(['data' => $this->attachments->listFor($entry, $household)]);
     }
 
     public function storeForInsurancePolicy(Request $request, int $insurancePolicy)
@@ -103,7 +103,7 @@ class AttachmentController extends Controller
         abort_unless($household->insurance_enabled, 403);
         $policy = $this->attachments->resolveInsurancePolicy($household, $insurancePolicy);
 
-        return response()->json(['data' => $this->attachments->listFor($policy)]);
+        return response()->json(['data' => $this->attachments->listFor($policy, $household)]);
     }
 
     public function storeForRentalProperty(Request $request, int $rental_property)
@@ -123,7 +123,7 @@ class AttachmentController extends Controller
     {
         $debtModel = $this->attachments->resolveDebt($request->user(), $debt);
 
-        return response()->json(['data' => $this->attachments->listFor($debtModel)]);
+        return response()->json(['data' => $this->attachments->listFor($debtModel, $request->user()->household)]);
     }
 
     public function storeForDebt(Request $request, int $debt)
@@ -143,7 +143,7 @@ class AttachmentController extends Controller
         abort_unless($household->rental_enabled, 403);
         $property = $this->attachments->resolveRentalProperty($household, $rental_property);
 
-        return response()->json(['data' => $this->attachments->listFor($property)]);
+        return response()->json(['data' => $this->attachments->listFor($property, $household)]);
     }
 
     public function download(Request $request, Attachment $attachment)

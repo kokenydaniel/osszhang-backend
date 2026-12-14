@@ -122,7 +122,7 @@ class AdminUserService
             'started_at' => now(),
         ]);
 
-        $token = $target->createToken('impersonation:actor_'.$actor->id)->plainTextToken;
+        $token = $target->createToken('impersonation:actor_'.$actor->id, ['*'], now()->addHour())->plainTextToken;
 
         return [
             'access_token' => $token,

@@ -18,9 +18,14 @@ return [
 
     'guard' => ['web'],
 
-    'expiration' => null,
+    // Minutes until an API token expires (default: 30 days). Existing
+    // tokens older than this stop working and the user must log in again.
+    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION_MINUTES', 60 * 24 * 30),
 
     'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
+
+    // Live tokens kept per user at login; older sessions are pruned.
+    'max_tokens_per_user' => (int) env('SANCTUM_MAX_TOKENS_PER_USER', 10),
 
     'middleware' => [
         'authenticate_session' => Laravel\Sanctum\Http\Middleware\AuthenticateSession::class,

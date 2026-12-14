@@ -16,7 +16,8 @@ class UpdateProfileRequest extends FormRequest
         return [
             'firstName' => 'sometimes|string|max:255',
             'lastName' => 'sometimes|string|max:255',
-            'password' => 'sometimes|string|min:8|confirmed',
+            'current_password' => 'required_with:password|string',
+            'password' => 'sometimes|string|min:12|confirmed',
         ];
     }
 }

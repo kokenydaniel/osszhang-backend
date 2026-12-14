@@ -11,6 +11,7 @@ use App\Services\ShopifyImportService;
 use App\Services\UnasImportService;
 use App\Services\WooCommerceImportService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class BusinessOrderController extends Controller
 {
@@ -38,6 +39,8 @@ class BusinessOrderController extends Controller
 
     public function update(UpdateBusinessOrderRequest $request, BusinessOrder $businessOrder)
     {
+        abort_if($businessOrder->household_id !== $request->user()->household_id, 404);
+
         return response()->json(
             $this->businessOrderService->update(
                 $request->user()->household,
@@ -58,8 +61,10 @@ class BusinessOrderController extends Controller
         );
     }
 
-    public function destroy(BusinessOrder $businessOrder)
+    public function destroy(Request $request, BusinessOrder $businessOrder)
     {
+        abort_if($businessOrder->household_id !== $request->user()->household_id, 404);
+
         $this->businessOrderService->delete($businessOrder);
 
         return response()->json(null, 204);
@@ -73,14 +78,36 @@ class BusinessOrderController extends Controller
             unset($result['status']);
 
             return response()->json($result, $status);
-        } catch (\Exception $e) {
-            return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            Log::error('Shopify import failed', [
+                'user_id' => $request->user()?->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'A Shopify import sikertelen. Ellenőrizd a bolt címét és a hozzáférési tokent, majd próbáld újra.',
+            ], 500);
         }
     }
 
     public function woocommerceImport(Request $request)
     {
-        $result = $this->woocommerceImportService->import($request->user());
+        try {
+            $result = $this->woocommerceImportService->import($request->user());
+        } catch (\Throwable $e) {
+            Log::error('WooCommerce import failed', [
+                'user_id' => $request->user()?->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'A WooCommerce import sikertelen. Próbáld újra később.',
+            ], 500);
+        }
         $status = $result['status'];
         unset($result['status']);
 
@@ -89,7 +116,20 @@ class BusinessOrderController extends Controller
 
     public function unasImport(Request $request)
     {
-        $result = $this->unasImportService->import($request->user());
+        try {
+            $result = $this->unasImportService->import($request->user());
+        } catch (\Throwable $e) {
+            Log::error('UNAS import failed', [
+                'user_id' => $request->user()?->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'A UNAS import sikertelen. Próbáld újra később.',
+            ], 500);
+        }
         $status = $result['status'];
         unset($result['status']);
 

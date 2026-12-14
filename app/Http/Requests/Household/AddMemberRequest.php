@@ -33,7 +33,7 @@ class AddMemberRequest extends FormRequest
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
             'username' => ['required', 'string', 'min:3', 'max:32', 'regex:/^[a-z0-9_]+$/', 'unique:users,username'],
-            'password' => 'required|string|min:8',
+            'password' => 'required|string|min:12',
             'role' => 'required|string|in:admin,editor,reader',
             'permissions' => 'required|array',
             'permissions.*' => ['string', Rule::in(AccessControl::MODULES)],
