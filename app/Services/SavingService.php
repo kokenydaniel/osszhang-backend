@@ -89,9 +89,9 @@ class SavingService
             'date' => $validated['date'],
         ]);
         $this->crypto->persistLedger($entry, $household, [
-            'amount' => $saving->type === Saving::TYPE_GOAL
-                ? abs((float) $validated['amount'])
-                : (float) $validated['amount'],
+            // Signed movement: positive = deposit, negative = withdrawal
+            // (also for goals; previously abs() turned withdrawals into deposits).
+            'amount' => (float) $validated['amount'],
             'reason' => $validated['reason'],
         ]);
         $entry->save();
@@ -109,9 +109,7 @@ class SavingService
 
         $sensitive = $this->crypto->ledgerResolved($entry, $household);
         if (array_key_exists('amount', $validated)) {
-            $sensitive['amount'] = $saving->type === Saving::TYPE_GOAL
-                ? abs((float) $validated['amount'])
-                : (float) $validated['amount'];
+            $sensitive['amount'] = (float) $validated['amount'];
         }
         if (array_key_exists('reason', $validated)) {
             $sensitive['reason'] = $validated['reason'];
@@ -160,7 +158,11 @@ class SavingService
         if (array_key_exists('goal_amount', $validated)) {
             $saving->goal_amount = (float) $validated['goal_amount'];
         }
-        if (array_key_exists('current_amount', $validated)) {
+        // Once movements exist they are the single source of truth, so a
+        // manually sent current_amount must not diverge from their sum.
+        // With no movements yet it acts as the opening/manual balance.
+        $hasMovements = $saving->ledger->isNotEmpty();
+        if (array_key_exists('current_amount', $validated) && ! $hasMovements) {
             $saving->current_amount = (float) $validated['current_amount'];
         }
         if (array_key_exists('target_date', $validated)) {
@@ -174,6 +176,10 @@ class SavingService
 
         $this->crypto->persistSaving($saving, $household, $sensitive);
         $saving->save();
+
+        if ($hasMovements) {
+            $this->syncCurrentAmountFromLedger($saving, $household);
+        }
 
         return $this->crypto->formatSaving($saving->load(['ledger', 'wallet']), $household);
     }
@@ -257,7 +263,7 @@ class SavingService
 
         foreach ($saving->ledger as $entry) {
             $entryDate = Carbon::parse($entry->date);
-            $amount = abs((float) ($this->crypto->ledgerResolved($entry, $household)['amount'] ?? 0));
+            $amount = (float) ($this->crypto->ledgerResolved($entry, $household)['amount'] ?? 0);
 
             if ($entryDate->lt($monthStart)) {
                 $savedBefore += $amount;
@@ -315,7 +321,7 @@ class SavingService
             'date' => $validated['date'],
         ]);
         $this->crypto->persistLedger($entry, $household, [
-            'amount' => abs((float) $validated['amount']),
+            'amount' => (float) $validated['amount'],
             'reason' => $validated['reason'],
         ]);
         $entry->save();
@@ -365,7 +371,9 @@ class SavingService
             ->whereBetween('date', [$monthStart->toDateString(), $monthEnd->toDateString()])
             ->get();
 
-        $normalizedAmount = abs($amount);
+        // Monthly contribution amount is a magnitude (>= 0, validated);
+        // 0 clears the month. Withdrawals go through signed entries.
+        $normalizedAmount = max(0.0, $amount);
         $entryReason = $reason ?? 'Költségvetés – havi befizetés';
 
         if ($normalizedAmount <= 0) {
@@ -438,13 +446,13 @@ class SavingService
 
         return (float) $saving->ledger
             ->filter(fn (LedgerEntry $entry) => Carbon::parse($entry->date)->lt($monthStart))
-            ->sum(fn (LedgerEntry $entry) => abs((float) ($this->crypto->ledgerResolved($entry, $household)['amount'] ?? 0)));
+            ->sum(fn (LedgerEntry $entry) => (float) ($this->crypto->ledgerResolved($entry, $household)['amount'] ?? 0));
     }
 
     public function ledgerSumForMonth(Saving $saving, Household $household, int $year, int $month): float
     {
         return (float) collect($this->ledgerEntriesForMonth($saving, $household, $year, $month))
-            ->sum(fn (array $entry) => abs((float) ($entry['amount'] ?? 0)));
+            ->sum(fn (array $entry) => (float) ($entry['amount'] ?? 0));
     }
 
     private function requireHousehold(User $user): Household
@@ -474,29 +482,20 @@ class SavingService
             ->findOrFail($id);
     }
 
+    /**
+     * The movement list is the single source of truth for the balance of
+     * both accounts and goals; current_amount is only its cached sum.
+     * An empty list therefore means a 0 balance (deleting the last entry
+     * must not leave a stale value behind).
+     */
     private function syncCurrentAmountFromLedger(Saving $saving, Household $household): void
     {
         $saving->unsetRelation('ledger');
         $saving->load('ledger');
 
-        if ($saving->type === Saving::TYPE_GOAL) {
-            $total = (float) $saving->ledger->sum(
-                fn (LedgerEntry $entry) => abs((float) ($this->crypto->ledgerResolved($entry, $household)['amount'] ?? 0)),
-            );
-            $saving->current_amount = $total;
-            $saving->save();
-
-            return;
-        }
-
-        if ($saving->ledger->isEmpty()) {
-            return;
-        }
-
-        $total = (float) $saving->ledger->sum(
+        $saving->current_amount = (float) $saving->ledger->sum(
             fn (LedgerEntry $entry) => (float) ($this->crypto->ledgerResolved($entry, $household)['amount'] ?? 0),
         );
-        $saving->current_amount = $total;
         $saving->save();
     }
 

@@ -15,7 +15,7 @@ class UpdateBusinessOrderRequest extends FormRequest
     {
         return [
             'customerName' => 'sometimes|required',
-            'amount' => 'sometimes|required|numeric',
+            'amount' => 'sometimes|required|numeric|min:0.01',
             'date' => 'sometimes|required|date',
             'channel' => 'sometimes|nullable|string',
             'paymentMethod' => 'sometimes|nullable|string',

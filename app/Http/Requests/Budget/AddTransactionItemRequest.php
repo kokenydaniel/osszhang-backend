@@ -14,7 +14,12 @@ class AddTransactionItemRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'amount' => 'required|numeric',
+            // Signed: negative is a withdrawal/refund, but zero is meaningless.
+            'amount' => ['required', 'numeric', function (string $attribute, mixed $value, \Closure $fail): void {
+                if ((float) $value === 0.0) {
+                    $fail('Az összeg nem lehet nulla.');
+                }
+            }],
             'reason' => 'required|string',
             'date' => 'required|date',
         ];

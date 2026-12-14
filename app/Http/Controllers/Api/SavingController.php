@@ -53,7 +53,12 @@ class SavingController extends Controller
     public function addEntry(Request $request, $id)
     {
         $v = $request->validate([
-            'amount' => 'required|numeric',
+            // Signed movement (negative = withdrawal), never zero.
+            'amount' => ['required', 'numeric', function (string $attribute, mixed $value, \Closure $fail): void {
+                if ((float) $value === 0.0) {
+                    $fail('Az összeg nem lehet nulla.');
+                }
+            }],
             'reason' => 'required|string',
             'date' => 'required|date',
         ]);
@@ -66,7 +71,11 @@ class SavingController extends Controller
     public function updateEntry(Request $request, $savingId, $entryId)
     {
         $v = $request->validate([
-            'amount' => 'sometimes|numeric',
+            'amount' => ['sometimes', 'numeric', function (string $attribute, mixed $value, \Closure $fail): void {
+                if ((float) $value === 0.0) {
+                    $fail('Az összeg nem lehet nulla.');
+                }
+            }],
             'reason' => 'sometimes|string',
             'date' => 'sometimes|date',
         ]);
@@ -111,7 +120,7 @@ class SavingController extends Controller
             'currency' => 'sometimes|string',
             'owner' => 'sometimes|string',
             'count_in_savings' => 'sometimes|boolean',
-            'goal_amount' => 'sometimes|numeric|min:0',
+            'goal_amount' => 'sometimes|numeric|min:0.01',
             'current_amount' => 'sometimes|numeric|min:0',
             'target_date' => 'sometimes|nullable|date',
             'type' => ['sometimes', Rule::in([Saving::TYPE_ACCOUNT, Saving::TYPE_GOAL])],

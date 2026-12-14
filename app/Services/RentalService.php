@@ -7,6 +7,7 @@ use App\Models\RentalExpense;
 use App\Models\RentalIncomeEntry;
 use App\Models\RentalProperty;
 use App\Models\User;
+use App\Support\HufConverter;
 use App\Support\RentalSettings;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -45,6 +46,8 @@ class RentalService
         $entries = $entriesQuery
             ->orderByDesc('period_year')
             ->orderByDesc('period_month')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->get()
             ->map(fn (RentalIncomeEntry $e) => $this->formatIncomeEntry($e))
             ->all();
@@ -58,6 +61,8 @@ class RentalService
             ->where('expense_date', '>=', "{$year}-01-01")
             ->where('expense_date', '<=', "{$year}-12-31")
             ->orderByDesc('expense_date')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->get()
             ->map(fn (RentalExpense $e) => $this->formatExpense($e))
             ->all();
@@ -259,25 +264,44 @@ class RentalService
             ? $expenses->filter(fn (array $e) => $this->expenseInMonth($e, $year, $month))
             : $expenses->filter(fn (array $e) => str_starts_with((string) ($e['expenseDate'] ?? ''), (string) $year));
 
+        // Summary amounts are HUF: properties/entries/expenses in other
+        // currencies are converted, never summed raw. Unknown currencies
+        // are excluded and reported, not counted 1:1.
+        $converter = new HufConverter;
+        $unconverted = [];
+        $toHuf = function (float $amount, ?string $currency) use ($converter, &$unconverted): float {
+            $currency = strtoupper(trim((string) $currency)) ?: 'HUF';
+            $converted = $converter->toHuf($amount, $currency);
+            if ($converted === null) {
+                $unconverted[$currency] = true;
+
+                return 0.0;
+            }
+
+            return $converted;
+        };
+
         $expectedRent = 0.0;
         $expectedCommon = 0.0;
         $propertyCount = $month !== null ? $active->count() : 0;
 
         if ($month !== null) {
             foreach ($active as $property) {
-                $expectedRent += (float) $property->monthly_rent;
-                $expectedCommon += (float) $property->monthly_common_cost;
+                $expectedRent += $toHuf((float) $property->monthly_rent, $property->currency);
+                $expectedCommon += $toHuf((float) $property->monthly_common_cost, $property->currency);
             }
         }
 
         $expectedGross = $expectedRent + $expectedCommon;
-        $ownerExpenses = $filteredExpenses->sum(fn (array $e) => (float) $e['amount']);
+        $ownerExpenses = $filteredExpenses->sum(
+            fn (array $e) => $toHuf((float) $e['amount'], $e['currency'] ?? 'HUF'),
+        );
 
         $received = 0.0;
         $paidCount = 0;
         foreach ($filteredEntries as $entry) {
             if (! empty($entry['paidDate'])) {
-                $received += (float) $entry['amount'];
+                $received += $toHuf((float) $entry['amount'], $entry['currency'] ?? 'HUF');
                 $paidCount++;
             }
         }
@@ -311,6 +335,8 @@ class RentalService
             'paidCount' => $paidCount,
             'recordedCount' => $recordedCount,
             'unpaidCount' => $unpaidCount,
+            'currency' => 'HUF',
+            'unconvertedCurrencies' => array_keys($unconverted),
         ];
     }
 
@@ -372,20 +398,29 @@ class RentalService
         return round((float) $property->monthly_rent + (float) $property->monthly_common_cost, 2);
     }
 
-    private function receivedTenantAmountForEntry(?array $entry): float
+    private function receivedTenantAmountForEntry(RentalProperty $property, ?array $entry): float
     {
         if ($entry === null || empty($entry['paidDate'])) {
             return 0.0;
         }
 
-        return (float) $entry['amount'];
+        // Received amount in the property's currency; an unknown rate
+        // must not be treated as 1:1, so it counts as not received here
+        // and surfaces via the summary's unconvertedCurrencies.
+        $converted = (new HufConverter)->convert(
+            (float) $entry['amount'],
+            (string) ($entry['currency'] ?? $property->currency),
+            (string) $property->currency,
+        );
+
+        return $converted ?? 0.0;
     }
 
     private function tenantOutstandingForProperty(RentalProperty $property, ?array $entry): float
     {
         $expected = $this->expectedTenantAmountForProperty($property);
 
-        return round(max(0, $expected - $this->receivedTenantAmountForEntry($entry)), 2);
+        return round(max(0, $expected - $this->receivedTenantAmountForEntry($property, $entry)), 2);
     }
 
     private function incomeDefaultsFromProperty(RentalProperty $property, int $year, int $month, array $validated): array

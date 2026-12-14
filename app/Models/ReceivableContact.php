@@ -21,6 +21,6 @@ class ReceivableContact extends Model
 
     public function entries(): HasMany
     {
-        return $this->hasMany(ReceivableEntry::class)->orderByDesc('entry_date')->orderByDesc('id');
+        return $this->hasMany(ReceivableEntry::class)->orderByDesc('entry_date')->orderByDesc('created_at')->orderByDesc('id');
     }
 }

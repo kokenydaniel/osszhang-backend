@@ -23,7 +23,7 @@ class DebtController extends Controller
     {
         $v = $request->validate([
             'name' => 'required|string|max:255',
-            'targetAmount' => 'required|numeric|min:0',
+            'targetAmount' => 'required|numeric|min:0.01',
             'paidAmount' => 'nullable|numeric|min:0',
             'annualInterestRate' => 'nullable|numeric|min:0|max:100',
             'minimumPayment' => 'nullable|numeric|min:0',
@@ -38,7 +38,7 @@ class DebtController extends Controller
             'installmentPayments' => 'sometimes|array',
             'installmentPayments.*.period' => 'required_with:installmentPayments|string|regex:/^\d{4}-\d{2}$/',
             'installmentPayments.*.paidAt' => 'nullable|date_format:Y-m-d',
-            'installmentPayments.*.amount' => 'required_with:installmentPayments|numeric|min:0',
+            'installmentPayments.*.amount' => 'required_with:installmentPayments|numeric|min:0.01',
             'installmentPayments.*.source' => 'required_with:installmentPayments|string|in:budget,debt_pay',
             'installmentPayments.*.note' => 'nullable|string|max:500',
         ]);
@@ -53,7 +53,7 @@ class DebtController extends Controller
     {
         $v = $request->validate([
             'name' => 'sometimes|string|max:255',
-            'targetAmount' => 'sometimes|numeric|min:0',
+            'targetAmount' => 'sometimes|numeric|min:0.01',
             'paidAmount' => 'sometimes|numeric|min:0',
             'annualInterestRate' => 'nullable|numeric|min:0|max:100',
             'minimumPayment' => 'nullable|numeric|min:0',
@@ -67,7 +67,7 @@ class DebtController extends Controller
             'installmentPayments' => 'sometimes|array',
             'installmentPayments.*.period' => 'required_with:installmentPayments|string|regex:/^\d{4}-\d{2}$/',
             'installmentPayments.*.paidAt' => 'nullable|date_format:Y-m-d',
-            'installmentPayments.*.amount' => 'required_with:installmentPayments|numeric|min:0',
+            'installmentPayments.*.amount' => 'required_with:installmentPayments|numeric|min:0.01',
             'installmentPayments.*.source' => 'required_with:installmentPayments|string|in:budget,debt_pay',
             'installmentPayments.*.note' => 'nullable|string|max:500',
         ]);

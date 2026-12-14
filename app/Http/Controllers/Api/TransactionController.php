@@ -54,6 +54,19 @@ class TransactionController extends Controller
 
     public function update(Request $request, $id)
     {
+        $request->validate([
+            'description' => 'sometimes|string|max:255',
+            'type' => 'sometimes|in:income,expense',
+            'amount' => 'sometimes|numeric|min:0.01',
+            'category' => 'sometimes|string|max:255',
+            'dueDate' => 'sometimes|date',
+            'paidDate' => 'sometimes|nullable|date',
+            'isBudget' => 'sometimes|boolean',
+            'isReserve' => 'sometimes|boolean',
+            'walletId' => 'sometimes|nullable|integer|exists:wallets,id',
+            'currency' => 'sometimes|string|max:8',
+        ]);
+
         $input = collect(['description', 'type', 'amount', 'category', 'dueDate', 'paidDate', 'isBudget', 'isReserve', 'walletId', 'currency'])
             ->filter(fn ($key) => $request->has($key))
             ->mapWithKeys(fn ($key) => [$key => $request->input($key)])

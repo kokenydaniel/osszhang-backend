@@ -55,8 +55,10 @@ class VatEstimationCalculator
             }
 
             $resolved = $this->crypto->businessOrderResolved($order, $household);
-            $rawAmount = (float) ($resolved['amount'] ?? 0);
-            $amount = BusinessTaxRevenue::toNetAmount($rawAmount, $biz);
+            // Recorded amount as entered (gross or net per price_input_mode).
+            // The net/VAT split below is the single place VAT is removed;
+            // converting to net here as well deducted VAT twice.
+            $amount = (float) ($resolved['amount'] ?? 0);
             if ($amount <= 0) {
                 continue;
             }

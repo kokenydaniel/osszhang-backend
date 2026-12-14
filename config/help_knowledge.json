@@ -89,7 +89,7 @@
       ],
       "path": "/budget",
       "moduleId": "budget",
-      "body": "Bevételek és kiadások havi követése — minden háztartás alapmodulja.\n\nA költségvetés modulban rögzíted a havi bevételeket és kiadásokat, kategóriákba sorolod őket, és látod mennyi pénz marad. Ingyenes csomagban is elérhető.\n\nElső lépések:\n1. Menj a Költségvetés menüpontra a bal oldali sávból.\n2. Adj hozzá bevételt vagy kiadást a „+ Új tétel” gombbal — a kategóriát a listából választod.\n3. Új kategória: Beállítások → Modulok → Költségvetés → Kategóriák (admin).\n4. Jelöld kifizetettnek, ha már rendezted — így frissül az egyenleg.\n\nFunkciók:\n- Havi és éves nézet: Hónapról hónapra vagy éves összesítővel dolgozhatsz.\n- Kategóriák: Saját költségcsoportok a Beállításokban — pl. Élelmiszer, Rezsi, Fizetés.\n- Saját keret: Előre lefoglalt összeg egy témára (pl. ajándék), ledgerrel követve.\n- AI elemzések: Premium csomagban: túlköltés okai, fizetési sorrend, spórolási javaslatok.\n\nTippek:\n- A „Marad” = egyenleg mínusz fizetendő. Negatív érték túlköltést jelez.\n- Új kategóriát a Beállítások → Modulok menüben veszel fel, nem az új tételnél.\n\nRészletes súgó:\nK: Havi és éves nézet\nV: Hónapról hónapra vagy éves összesítővel dolgozhatsz.\n\nK: Kategóriák\nV: Saját költségcsoportok a Beállításokban — pl. Élelmiszer, Rezsi, Fizetés.\n\nK: Saját keret\nV: Előre lefoglalt összeg egy témára (pl. ajándék), ledgerrel követve.\n\nK: AI elemzések\nV: Premium csomagban: túlköltés okai, fizetési sorrend, spórolási javaslatok.\n\nK: Mi a kézi egyenleg a költségvetésben?\nV: A háztartás jelenlegi pénze (bankszámla + készpénz). A rezsi elszámolás automatikusan módosítja, ha a partner kifizet téged.\n\nK: Mit jelent a „Fizetendő”?\nV: Ebben a hónapban esedékes, de még nem kifizetett kiadások és rezsi együtt. Rezsinél megosztás esetén a te részed (pl. közös 50%, saját szabály) számít — nem a teljes számla.\n\nK: Mit jelent a „Marad” / szabad keret?\nV: Becsült szabad keret: jelenlegi egyenleg mínusz a még fizetendő összeg.\n\nK: Mit jelent a „Lejárt” figyelmeztetés?\nV: Lejárt határidőjű, még nyitott tételek — sürgősségi lista.\n\nK: Mit jelent az „Elmaradt bevétel”?\nV: Az év elejétől a kiválasztott hónapig minden lejárt, még nem befolyt bevétel összege. Halmozódik hónapról hónapra — pl. január óta hiányzó fizetés összeadódik. A jelenlegi hónap csak akkor számít, ha annak a bevétele is lejárt.\n\nK: Mit jelent a „Tervezett kiadás”?\nV: Az adott hónapra rögzített kiadások és rezsi összesen — függetlenül attól, ki van-e már fizetve. Rezsinél megosztás esetén ugyanaz a te részed számít, mint a Fizetendőnél. A hónap elején ez mutatja, mennyi költés vár rád.\n\nK: Mit jelent a „Tervezett bevétel”?\nV: Az adott hónapra rögzített bevételek összesen — függetlenül attól, megérkezett-e már. A hónap elején ez mutatja a várható bevételt.\n\nK: Mit számít „Kifizetve ebben a hónapban”?\nV: Ténylegesen kifizetett kiadások és rezsi ebben a hónapban. Saját keretes tételeknél a ledgerben felhasznált összeg számít.\n\nK: Mit jelent a tervezett havi egyenleg?\nV: Tervezett bevétel mínusz tervezett kiadás. A hónap elején is látszik, hogy a rögzített tételek alapján kijön-e a hónap, vagy hiány lesz.\n\nK: Mit jelent a „Befolyt bevétel”?\nV: Már megérkezett bevételek ebben a hónapban — kifizetettnek jelölt tételek összege.\n\nK: Hogyan működik az AI túlköltés elemzés?\nV: Túlköltés = negatív havi egyenleg (befolyt bevétel − kifizetett kiadások, rezsivel együtt). A chip-ek a legnagyobb kiadási kategóriákat mutatják, nem magát a túlköltés összeget.\n\nK: Mit mutat a kategória összesítő?\nV: Kategóriánkénti tényleges költés: normál kiadásnál csak kifizetett tételek; saját keretnél (ledger) a felhasznált összeg, nem a teljes keret.\n\nK: Mit mutat az éves kifizetett kiadás?\nV: Az adott évben ténylegesen kifizetett kiadások összege (tételek, rezsi, tartozás-részletek).\n\nK: Mit mutat az éves befolyt bevétel?\nV: Az adott évben befolyt bevételek összege.\n\nK: Mit jelent az éves nettó?\nV: Éves bevétel mínusz éves kifizetett kiadás.\n\nK: Mit mutat az éves összehasonlítás?\nV: Összehasonlítás az előző év azonos időszakával (kifizetett kiadások alapján).\n\nK: Mit mutat az éves kategória bontás?\nV: Kategóriánkénti kifizetett kiadás — az előző év ugyanazon kategóriájához viszonyítva.\n\nK: Mi a legnagyobb kiadási kategória az évben?\nV: A legnagyobb összegű kiadási kategória az évben.\n\nK: Mit mutatnak az éves automatikus mutatók?\nV: Automatikus éves mutatók — átlag, csúcs hónap, megtakarítási arány, rezsi súly.\n\nK: Mi az AI éves összefoglaló?\nV: AI éves összefoglaló a kifizetett tételek és kategóriák alapján — konkrét tanácsokkal.\n\nK: Mit mutatnak a bevételi források éves nézetben?\nV: Befolyt bevételek kategóriánként — pl. Fizetés, Rezsi elszámolás.\n\nK: Mit mutat az éves elmaradt bevétel?\nV: Lejárt, még nem befolyt bevételek összesítve az év hónapjaira bontva.\n\nK: Mit mutat az éves törlesztés összesítő?\nV: A költségvetésbe szinkronizált havi törlesztések — mi lett kifizetve az évben vs. aktuális hátralék.\n\nK: Mit mutat az éves megtakarítás mozgás?\nV: Megtakarítási számlák ledger mozgásai: befizetés, kivét, és becsült egyenleg az év végén.\n\nK: Mit mutat az éves saját keret (ledger) bontás?\nV: Saját keretes kiadások (ledger) bontása: a keret neve alatt hol költöttél (pl. Lidl, Kifli.hu) az év ledger tételei alapján.\n\nK: Mi a tétel megnevezése?\nV: Rövid megnevezés a tételről (pl. „Lidl”, „Netflix”).\n\nK: Mi a költségkategória mező?\nV: Költségkategória — a beállításokban szerkeszthető lista.\n\nK: Hogyan adjak meg összeget?\nV: Összeg forintban. Kiadásnál negatív előjel nem kell.\n\nK: Hogyan működik a deviza (EUR/USD) rögzítés?\nV: Mentés: az összeg EUR/USD-ben marad. A költségvetés számítás (Fizetendő, Marad, kategóriák) forintra vált élő árfolyamon.\n\nK: Mit jelent az esedékesség dátuma?\nV: Mikor esedékes vagy mikor történt a tranzakció.\n\nK: Mit jelent a kifizetés dátuma?\nV: Ha kitöltöd, a tétel kifizetettnek számít és nem jelenik meg a fizetendő listában.\n\nK: Hogyan jelölök kiadást kifizetettnek?\nV: Kattints a státuszra: függőben ↔ kifizetve váltás egy érintéssel. A kifizetés napja automatikusan a mai dátum lesz.\n\nK: Hogyan működik a hónap másolása?\nV: Az előző hónap költségvetési tételeit másolja a kiválasztott hónapra (esedékesség napja megmarad). Minden másolat függőben marad; saját keretes tételeknél a ledger üresen indul.\n\nK: Mi a ledger / saját keret felhasználás?\nV: Mennyit használtál fel ebből a keretből / előlegből.\n\nK: Mi a ledger megjegyzés mező?\nV: Opcionális megjegyzés a ledger bejegyzéshez.\n\nK: Milyen tételtípusok vannak?\nV: Válaszd ki, hogyan számítson a tétel a havi cashflow-ba. A választás után is látszik a rövid magyarázat — mobilon is.\n\nK: Mi a normál kiadás típus?\nV: Közvetlen kiadás: a teljes összeg a „Fizetendő” / „Marad” számításban szerepel, amíg ki nem fizeted. Nem kell külön ledger tételeket rögzíteni.\n\nK: Mi a saját keretes kiadás?\nV: Előre lekötött keret (pl. tankolás): a tétel összege a plafon. A tényleges költést ledger bejegyzésekkel követed. Fizetendő = keret mínusz felhasználva; kifizetettként jelölve a ledger összeg számít „már kifizetve” és kategória összegzésnek.\n\nK: Mi a normál bevétel típus?\nV: Bevétel, ami növeli a költhető egyenleget, ha kifizetettnek jelölöd (pl. fizetés, visszatérítés).\n\nK: Mi a tartalék bevétel típus?\nV: Pénz, amit ebben a hónapban félreteszel — külön „Tartalékok” listában jelenik meg. Nem növeli a cashflow „Marad” összegét, és nem helyettesíti a Megtakarítások bankszámláit.\n\nK: Mi a különbség a tartalék és a megtakarítás között?\nV: Tartalék ≠ megtakarítás számla. Ha bankszámlán / állampapíron van a pénz, azt a Megtakarítások modulban kövesd.\n\nK: Hogyan rögzítek ledger bejegyzést?\nV: A saját keretes kiadásnál itt rögzíted a tényleges felhasználást. A keret összege nem változik ettől — csak a „felhasználva” sáv nő.\n\nK: Tipp\nV: A „Marad” = egyenleg mínusz fizetendő. Negatív érték túlköltést jelez.\n\nK: Tipp\nV: Új kategóriát a Beállítások → Modulok menüben veszel fel, nem az új tételnél."
+      "body": "Bevételek és kiadások havi követése — minden háztartás alapmodulja.\n\nA költségvetés modulban rögzíted a havi bevételeket és kiadásokat, kategóriákba sorolod őket, és látod mennyi pénz marad. Ingyenes csomagban is elérhető.\n\nElső lépések:\n1. Menj a Költségvetés menüpontra a bal oldali sávból.\n2. Adj hozzá bevételt vagy kiadást a „+ Új tétel” gombbal — a kategóriát a listából választod.\n3. Új kategória: Beállítások → Modulok → Költségvetés → Kategóriák (admin).\n4. Jelöld kifizetettnek, ha már rendezted — így frissül az egyenleg.\n\nFunkciók:\n- Havi és éves nézet: Hónapról hónapra vagy éves összesítővel dolgozhatsz.\n- Kategóriák: Saját költségcsoportok a Beállításokban — pl. Élelmiszer, Rezsi, Fizetés.\n- Saját keret: Előre lefoglalt összeg egy témára (pl. ajándék), költésnaplóval követve.\n- AI elemzések: Premium csomagban: túlköltés okai, fizetési sorrend, spórolási javaslatok.\n\nTippek:\n- A „Marad” = egyenleg mínusz fizetendő. Negatív érték túlköltést jelez.\n- Új kategóriát a Beállítások → Modulok menüben veszel fel, nem az új tételnél.\n\nRészletes súgó:\nK: Havi és éves nézet\nV: Hónapról hónapra vagy éves összesítővel dolgozhatsz.\n\nK: Kategóriák\nV: Saját költségcsoportok a Beállításokban — pl. Élelmiszer, Rezsi, Fizetés.\n\nK: Saját keret\nV: Előre lefoglalt összeg egy témára (pl. ajándék), költésnaplóval követve.\n\nK: AI elemzések\nV: Premium csomagban: túlköltés okai, fizetési sorrend, spórolási javaslatok.\n\nK: Mi a kézi egyenleg a költségvetésben?\nV: A háztartás jelenlegi pénze (bankszámla + készpénz). A rezsi elszámolás automatikusan módosítja, ha a partner kifizet téged.\n\nK: Mit jelent a „Fizetendő”?\nV: Ebben a hónapban esedékes, de még nem kifizetett kiadások és rezsi együtt. Rezsinél megosztás esetén a te részed (pl. közös 50%, saját szabály) számít — nem a teljes számla.\n\nK: Mit jelent a „Marad” / szabad keret?\nV: Becsült szabad keret: jelenlegi egyenleg mínusz a még fizetendő összeg.\n\nK: Mit jelent a „Lejárt” figyelmeztetés?\nV: Lejárt határidőjű, még nyitott tételek — sürgősségi lista.\n\nK: Mit jelent az „Elmaradt bevétel”?\nV: Az év elejétől a kiválasztott hónapig minden lejárt, még nem befolyt bevétel összege. Halmozódik hónapról hónapra — pl. január óta hiányzó fizetés összeadódik. A jelenlegi hónap csak akkor számít, ha annak a bevétele is lejárt.\n\nK: Mit jelent a „Tervezett kiadás”?\nV: Az adott hónapra rögzített kiadások és rezsi összesen — függetlenül attól, ki van-e már fizetve. Rezsinél megosztás esetén ugyanaz a te részed számít, mint a Fizetendőnél. A hónap elején ez mutatja, mennyi költés vár rád.\n\nK: Mit jelent a „Tervezett bevétel”?\nV: Az adott hónapra rögzített bevételek összesen — függetlenül attól, megérkezett-e már. A hónap elején ez mutatja a várható bevételt.\n\nK: Mit számít „Kifizetve ebben a hónapban”?\nV: Ténylegesen kifizetett kiadások és rezsi ebben a hónapban. Saját keretes tételeknél a költésnaplóban felhasznált összeg számít.\n\nK: Mit jelent a tervezett havi egyenleg?\nV: Tervezett bevétel mínusz tervezett kiadás. A hónap elején is látszik, hogy a rögzített tételek alapján kijön-e a hónap, vagy hiány lesz.\n\nK: Mit jelent a „Befolyt bevétel”?\nV: Már megérkezett bevételek ebben a hónapban — kifizetettnek jelölt tételek összege.\n\nK: Hogyan működik az AI túlköltés elemzés?\nV: Túlköltés = negatív havi egyenleg (befolyt bevétel − kifizetett kiadások, rezsivel együtt). A chip-ek a legnagyobb kiadási kategóriákat mutatják, nem magát a túlköltés összeget.\n\nK: Mit mutat a kategória összesítő?\nV: Kategóriánkénti tényleges költés: normál kiadásnál csak kifizetett tételek; saját keretnél (költésnapló) a felhasznált összeg, nem a teljes keret.\n\nK: Mit mutat az éves kifizetett kiadás?\nV: Az adott évben ténylegesen kifizetett kiadások összege (tételek, rezsi, tartozás-részletek).\n\nK: Mit mutat az éves befolyt bevétel?\nV: Az adott évben befolyt bevételek összege.\n\nK: Mit jelent az éves nettó?\nV: Éves bevétel mínusz éves kifizetett kiadás.\n\nK: Mit mutat az éves összehasonlítás?\nV: Összehasonlítás az előző év azonos időszakával (kifizetett kiadások alapján).\n\nK: Mit mutat az éves kategória bontás?\nV: Kategóriánkénti kifizetett kiadás — az előző év ugyanazon kategóriájához viszonyítva.\n\nK: Mi a legnagyobb kiadási kategória az évben?\nV: A legnagyobb összegű kiadási kategória az évben.\n\nK: Mit mutatnak az éves automatikus mutatók?\nV: Automatikus éves mutatók — átlag, csúcs hónap, megtakarítási arány, rezsi súly.\n\nK: Mi az AI éves összefoglaló?\nV: AI éves összefoglaló a kifizetett tételek és kategóriák alapján — konkrét tanácsokkal.\n\nK: Mit mutatnak a bevételi források éves nézetben?\nV: Befolyt bevételek kategóriánként — pl. Fizetés, Rezsi elszámolás.\n\nK: Mit mutat az éves elmaradt bevétel?\nV: Lejárt, még nem befolyt bevételek összesítve az év hónapjaira bontva.\n\nK: Mit mutat az éves törlesztés összesítő?\nV: A költségvetésbe szinkronizált havi törlesztések — mi lett kifizetve az évben vs. aktuális hátralék.\n\nK: Mit mutat az éves megtakarítás mozgás?\nV: Megtakarítási számlák költésnapló mozgásai: befizetés, kivét, és becsült egyenleg az év végén.\n\nK: Mit mutat az éves saját keret (költésnapló) bontás?\nV: Saját keretes kiadások (költésnapló) bontása: a keret neve alatt hol költöttél (pl. Lidl, Kifli.hu) az év költésnapló tételei alapján.\n\nK: Mi a tétel megnevezése?\nV: Rövid megnevezés a tételről (pl. „Lidl”, „Netflix”).\n\nK: Mi a költségkategória mező?\nV: Költségkategória — a beállításokban szerkeszthető lista.\n\nK: Hogyan adjak meg összeget?\nV: Összeg forintban. Kiadásnál negatív előjel nem kell.\n\nK: Hogyan működik a deviza (EUR/USD) rögzítés?\nV: Mentés: az összeg EUR/USD-ben marad. A költségvetés számítás (Fizetendő, Marad, kategóriák) forintra vált élő árfolyamon.\n\nK: Mit jelent az esedékesség dátuma?\nV: Mikor esedékes vagy mikor történt a tranzakció.\n\nK: Mit jelent a kifizetés dátuma?\nV: Ha kitöltöd, a tétel kifizetettnek számít és nem jelenik meg a fizetendő listában.\n\nK: Hogyan jelölök kiadást kifizetettnek?\nV: Kattints a státuszra: függőben ↔ kifizetve váltás egy érintéssel. A kifizetés napja automatikusan a mai dátum lesz.\n\nK: Hogyan működik a hónap másolása?\nV: Az előző hónap költségvetési tételeit másolja a kiválasztott hónapra (esedékesség napja megmarad). Minden másolat függőben marad; saját keretes tételeknél a költésnapló üresen indul.\n\nK: Mi a költésnapló / saját keret felhasználás?\nV: Mennyit használtál fel ebből a keretből / előlegből.\n\nK: Mi a költésnapló megjegyzés mező?\nV: Opcionális megjegyzés a költésnapló bejegyzéshez.\n\nK: Milyen tételtípusok vannak?\nV: Válaszd ki, hogyan számítson a tétel a havi cashflow-ba. A választás után is látszik a rövid magyarázat — mobilon is.\n\nK: Mi a normál kiadás típus?\nV: Közvetlen kiadás: a teljes összeg a „Fizetendő” / „Marad” számításban szerepel, amíg ki nem fizeted. Nem kell külön költésnapló tételeket rögzíteni.\n\nK: Mi a saját keretes kiadás?\nV: Előre lekötött keret (pl. tankolás): a tétel összege a plafon. A tényleges költést költésnapló bejegyzésekkel követed. Fizetendő = keret mínusz felhasználva; kifizetettként jelölve a költésnapló összeg számít „már kifizetve” és kategória összegzésnek.\n\nK: Mi a normál bevétel típus?\nV: Bevétel, ami növeli a költhető egyenleget, ha kifizetettnek jelölöd (pl. fizetés, visszatérítés).\n\nK: Mi a tartalék bevétel típus?\nV: Pénz, amit ebben a hónapban félreteszel — külön „Tartalékok” listában jelenik meg. Nem növeli a cashflow „Marad” összegét, és nem helyettesíti a Megtakarítások bankszámláit.\n\nK: Mi a különbség a tartalék és a megtakarítás között?\nV: Tartalék ≠ megtakarítás számla. Ha bankszámlán / állampapíron van a pénz, azt a Megtakarítások modulban kövesd.\n\nK: Hogyan rögzítek költésnapló bejegyzést?\nV: A saját keretes kiadásnál itt rögzíted a tényleges felhasználást. A keret összege nem változik ettől — csak a „felhasználva” sáv nő.\n\nK: Tipp\nV: A „Marad” = egyenleg mínusz fizetendő. Negatív érték túlköltést jelez.\n\nK: Tipp\nV: Új kategóriát a Beállítások → Modulok menüben veszel fel, nem az új tételnél."
     },
     {
       "id": "guide.budget_categories",
@@ -779,9 +779,9 @@
         "budget",
         "paidThisMonth",
         "paidThisMonth",
-        "Ténylegesen kifizetett kiadások és rezsi ebben a hónapban. Saját keretes tételeknél a ledgerben felhasznált összeg számít."
+        "Ténylegesen kifizetett kiadások és rezsi ebben a hónapban. Saját keretes tételeknél a költésnaplóban felhasznált összeg számít."
       ],
-      "body": "Ténylegesen kifizetett kiadások és rezsi ebben a hónapban. Saját keretes tételeknél a ledgerben felhasznált összeg számít."
+      "body": "Ténylegesen kifizetett kiadások és rezsi ebben a hónapban. Saját keretes tételeknél a költésnaplóban felhasznált összeg számít."
     },
     {
       "id": "budget.plannedMonthBalance",
@@ -827,9 +827,9 @@
         "budget",
         "categorySummary",
         "categorySummary",
-        "Kategóriánkénti tényleges költés: normál kiadásnál csak kifizetett tételek; saját keretnél (ledger) a felhasznált összeg, nem a teljes keret."
+        "Kategóriánkénti tényleges költés: normál kiadásnál csak kifizetett tételek; saját keretnél (költésnapló) a felhasznált összeg, nem a teljes keret."
       ],
-      "body": "Kategóriánkénti tényleges költés: normál kiadásnál csak kifizetett tételek; saját keretnél (ledger) a felhasznált összeg, nem a teljes keret."
+      "body": "Kategóriánkénti tényleges költés: normál kiadásnál csak kifizetett tételek; saját keretnél (költésnapló) a felhasznált összeg, nem a teljes keret."
     },
     {
       "id": "budget.yearExpense",
@@ -971,21 +971,21 @@
         "budget",
         "yearSavings",
         "yearSavings",
-        "Megtakarítási számlák ledger mozgásai: befizetés, kivét, és becsült egyenleg az év végén."
+        "Megtakarítási számlák költésnapló mozgásai: befizetés, kivét, és becsült egyenleg az év végén."
       ],
-      "body": "Megtakarítási számlák ledger mozgásai: befizetés, kivét, és becsült egyenleg az év végén."
+      "body": "Megtakarítási számlák költésnapló mozgásai: befizetés, kivét, és becsült egyenleg az év végén."
     },
     {
       "id": "budget.yearLedger",
       "area": "budget",
-      "title": "Költségvetés — yearLedger",
+      "title": "Költségvetés — yearKöltésnapló",
       "keywords": [
         "budget",
         "yearLedger",
         "yearLedger",
-        "Saját keretes kiadások (ledger) bontása: a keret neve alatt hol költöttél (pl. Lidl, Kifli.hu) az év ledger tételei alapján."
+        "Saját keretes kiadások (költésnapló) bontása: a keret neve alatt hol költöttél (pl. Lidl, Kifli.hu) az év költésnapló tételei alapján."
       ],
-      "body": "Saját keretes kiadások (ledger) bontása: a keret neve alatt hol költöttél (pl. Lidl, Kifli.hu) az év ledger tételei alapján."
+      "body": "Saját keretes kiadások (költésnapló) bontása: a keret neve alatt hol költöttél (pl. Lidl, Kifli.hu) az év költésnapló tételei alapján."
     },
     {
       "id": "budget.description",
@@ -1079,18 +1079,18 @@
         "budget",
         "cloneMonth",
         "Hónap másolása",
-        "Az előző hónap költségvetési tételeit másolja a kiválasztott hónapra (esedékesség napja megmarad). Minden másolat függőben marad; saját keretes tételeknél a ledger üresen indul."
+        "Az előző hónap költségvetési tételeit másolja a kiválasztott hónapra (esedékesség napja megmarad). Minden másolat függőben marad; saját keretes tételeknél a költésnapló üresen indul."
       ],
-      "body": "Az előző hónap költségvetési tételeit másolja a kiválasztott hónapra (esedékesség napja megmarad). Minden másolat függőben marad; saját keretes tételeknél a ledger üresen indul."
+      "body": "Az előző hónap költségvetési tételeit másolja a kiválasztott hónapra (esedékesség napja megmarad). Minden másolat függőben marad; saját keretes tételeknél a költésnapló üresen indul."
     },
     {
       "id": "budget.ledgerAmount",
       "area": "budget",
-      "title": "Költségvetés — Saját keret / ledger",
+      "title": "Költségvetés — Saját keret / költésnapló",
       "keywords": [
         "budget",
         "ledgerAmount",
-        "Saját keret / ledger",
+        "Saját keret / költésnapló",
         "Mennyit használtál fel ebből a keretből / előlegből."
       ],
       "body": "Mennyit használtál fel ebből a keretből / előlegből."
@@ -1098,14 +1098,14 @@
     {
       "id": "budget.ledgerNote",
       "area": "budget",
-      "title": "Költségvetés — ledgerNote",
+      "title": "Költségvetés — költésnaplóNote",
       "keywords": [
         "budget",
         "ledgerNote",
         "ledgerNote",
-        "Opcionális megjegyzés a ledger bejegyzéshez."
+        "Opcionális megjegyzés a költésnapló bejegyzéshez."
       ],
-      "body": "Opcionális megjegyzés a ledger bejegyzéshez."
+      "body": "Opcionális megjegyzés a költésnapló bejegyzéshez."
     },
     {
       "id": "budget.txTypeIntro",
@@ -1127,9 +1127,9 @@
         "budget",
         "expenseNormal",
         "Normál kiadás",
-        "Közvetlen kiadás: a teljes összeg a „Fizetendő” / „Marad” számításban szerepel, amíg ki nem fizeted. Nem kell külön ledger tételeket rögzíteni."
+        "Közvetlen kiadás: a teljes összeg a „Fizetendő” / „Marad” számításban szerepel, amíg ki nem fizeted. Nem kell külön költésnapló tételeket rögzíteni."
       ],
-      "body": "Közvetlen kiadás: a teljes összeg a „Fizetendő” / „Marad” számításban szerepel, amíg ki nem fizeted. Nem kell külön ledger tételeket rögzíteni."
+      "body": "Közvetlen kiadás: a teljes összeg a „Fizetendő” / „Marad” számításban szerepel, amíg ki nem fizeted. Nem kell külön költésnapló tételeket rögzíteni."
     },
     {
       "id": "budget.expenseLedger",
@@ -1139,9 +1139,9 @@
         "budget",
         "expenseLedger",
         "Saját keretes kiadás",
-        "Előre lekötött keret (pl. tankolás): a tétel összege a plafon. A tényleges költést ledger bejegyzésekkel követed. Fizetendő = keret mínusz felhasználva; kifizetettként jelölve a ledger összeg számít „már kifizetve” és kategória összegzésnek."
+        "Előre lekötött keret (pl. tankolás): a tétel összege a plafon. A tényleges költést költésnapló bejegyzésekkel követed. Fizetendő = keret mínusz felhasználva; kifizetettként jelölve a költésnapló összeg számít „már kifizetve” és kategória összegzésnek."
       ],
-      "body": "Előre lekötött keret (pl. tankolás): a tétel összege a plafon. A tényleges költést ledger bejegyzésekkel követed. Fizetendő = keret mínusz felhasználva; kifizetettként jelölve a ledger összeg számít „már kifizetve” és kategória összegzésnek."
+      "body": "Előre lekötött keret (pl. tankolás): a tétel összege a plafon. A tényleges költést költésnapló bejegyzésekkel követed. Fizetendő = keret mínusz felhasználva; kifizetettként jelölve a költésnapló összeg számít „már kifizetve” és kategória összegzésnek."
     },
     {
       "id": "budget.incomeNormal",
@@ -1182,7 +1182,7 @@
     {
       "id": "budget.ledgerModalIntro",
       "area": "budget",
-      "title": "Költségvetés — ledgerModalIntro",
+      "title": "Költségvetés — költésnaplóModalIntro",
       "keywords": [
         "budget",
         "ledgerModalIntro",

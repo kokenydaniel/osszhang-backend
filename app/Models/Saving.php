@@ -52,7 +52,7 @@ class Saving extends Model
 
     public function ledger(): HasMany
     {
-        return $this->hasMany(LedgerEntry::class, 'saving_id');
+        return $this->hasMany(LedgerEntry::class, 'saving_id')->orderByDesc('date')->orderByDesc('created_at')->orderByDesc('id');
     }
 
     public function scopeAccessibleTo(Builder $query, User $user): Builder

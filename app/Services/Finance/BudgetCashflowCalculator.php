@@ -160,13 +160,13 @@ class BudgetCashflowCalculator
         $sensitive = $this->sensitive->resolve($transaction, $household);
 
         return (float) collect($sensitive['subItems'] ?? [])
-            ->sum(fn ($item) => abs((float) ($item['amount'] ?? 0)));
+            ->sum(fn ($item) => (float) ($item['amount'] ?? 0));
     }
 
     private function ledgerSpentFromRow(array $row): float
     {
         return (float) collect($row['subItems'] ?? [])
-            ->sum(fn ($item) => abs((float) ($item['amount'] ?? 0)));
+            ->sum(fn ($item) => (float) ($item['amount'] ?? 0));
     }
 
     private function ourUtilityPortion(Utility $utility, Household $household, User $user): float
