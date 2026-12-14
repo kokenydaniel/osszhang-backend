@@ -9,7 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * MBH balance sync endpoints. All routes sit behind auth:sanctum +
+ * Bank balance sync endpoints. All routes sit behind auth:sanctum +
  * household.editor; every service call is scoped to the caller's
  * household. Errors are structured {message, code, error_code} and
  * never carry amounts or bank identifiers.

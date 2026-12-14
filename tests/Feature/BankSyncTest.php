@@ -77,13 +77,13 @@ class BankSyncTest extends TestCase
             return match (true) {
                 $request->method() === 'GET' && $path === '/aspsps' => Http::response([
                     'aspsps' => [
-                        ['name' => 'MBH Bank', 'country' => 'HU', 'maximum_consent_validity' => 180 * 86400],
-                        ['name' => 'MKB Bank', 'country' => 'HU', 'maximum_consent_validity' => 90 * 86400],
-                        ['name' => 'Takarékbank', 'country' => 'HU'],
-                        ['name' => 'Budapest Bank', 'country' => 'HU'],
-                        ['name' => 'OTP Bank', 'country' => 'HU'],
-                        ['name' => 'Erste Bank', 'country' => 'HU'],
-                        ['name' => 'MBH Bank', 'country' => 'DE'],
+                        ['name' => 'Példa Bank', 'country' => 'HU', 'maximum_consent_validity' => 180 * 86400],
+                        ['name' => 'Másik Bank', 'country' => 'HU', 'maximum_consent_validity' => 90 * 86400],
+                        ['name' => 'Harmadik Bank', 'country' => 'HU'],
+                        ['name' => 'Negyedik Bank', 'country' => 'HU'],
+                        ['name' => 'Ötödik Bank', 'country' => 'HU'],
+                        ['name' => 'Hatodik Bank', 'country' => 'HU'],
+                        ['name' => 'Példa Bank', 'country' => 'DE'],
                     ],
                 ]),
                 $request->method() === 'POST' && $path === '/auth' => Http::response([
@@ -126,7 +126,7 @@ class BankSyncTest extends TestCase
     {
         Sanctum::actingAs($user);
 
-        $auth = $this->postJson('/api/bank/auth', ['aspsp_name' => 'MBH Bank'])
+        $auth = $this->postJson('/api/bank/auth', ['aspsp_name' => 'Példa Bank'])
             ->assertOk()
             ->json('data');
 
@@ -156,7 +156,7 @@ class BankSyncTest extends TestCase
         $this->getJson('/api/bank/aspsps')
             ->assertStatus(503)
             ->assertJsonPath('code', 'bank_not_configured');
-        $this->postJson('/api/bank/auth', ['aspsp_name' => 'MBH Bank'])
+        $this->postJson('/api/bank/auth', ['aspsp_name' => 'Példa Bank'])
             ->assertStatus(503)
             ->assertJsonPath('error_code', 'bank_not_configured');
         $this->postJson('/api/bank/sync')
@@ -198,7 +198,7 @@ class BankSyncTest extends TestCase
         $this->assertTrue((new EnableBankingClient)->isConfigured());
     }
 
-    public function test_aspsps_are_filtered_to_mbh_and_predecessors(): void
+    public function test_aspsps_include_all_hungarian_personal_banks(): void
     {
         $user = $this->makeUser($this->makeHousehold());
         Sanctum::actingAs($user);
@@ -208,7 +208,7 @@ class BankSyncTest extends TestCase
             ->all();
 
         $this->assertSame(
-            ['MBH Bank', 'MKB Bank', 'Takarékbank', 'Budapest Bank'],
+            ['Példa Bank', 'Másik Bank', 'Harmadik Bank', 'Negyedik Bank', 'Ötödik Bank', 'Hatodik Bank'],
             $names,
         );
     }
@@ -221,7 +221,7 @@ class BankSyncTest extends TestCase
         $wallet->update(['manual_balance' => 1000]);
 
         Sanctum::actingAs($user);
-        $auth = $this->postJson('/api/bank/auth', ['aspsp_name' => 'MBH Bank'])
+        $auth = $this->postJson('/api/bank/auth', ['aspsp_name' => 'Példa Bank'])
             ->assertOk()
             ->assertJsonPath('data.url', 'https://bank.example.com/consent?x=1')
             ->json('data');
@@ -246,7 +246,7 @@ class BankSyncTest extends TestCase
         $callback
             ->assertJsonPath('data.status', 'connected')
             ->assertJsonPath('data.sync_error', null)
-            ->assertJsonPath('data.connection.aspsp_name', 'MBH Bank')
+            ->assertJsonPath('data.connection.aspsp_name', 'Példa Bank')
             ->assertJsonPath('data.connection.last_balance_amount', 123456.78)
             ->assertJsonPath('data.connection.balance_source', 'bank')
             ->assertJsonPath('data.connection.manual_override', false)
@@ -374,7 +374,7 @@ class BankSyncTest extends TestCase
 
         // Another household's wallet can never become the bank wallet.
         $this->postJson('/api/bank/auth', [
-            'aspsp_name' => 'MBH Bank',
+            'aspsp_name' => 'Példa Bank',
             'wallet_id' => $walletA->id,
         ])->assertStatus(422)->assertJsonPath('code', 'bank_wallet_not_found');
 
@@ -387,7 +387,7 @@ class BankSyncTest extends TestCase
 
         // A state issued to A cannot be redeemed by B.
         Sanctum::actingAs($userA);
-        $auth = $this->postJson('/api/bank/auth', ['aspsp_name' => 'MBH Bank'])
+        $auth = $this->postJson('/api/bank/auth', ['aspsp_name' => 'Példa Bank'])
             ->assertOk()->json('data');
         Sanctum::actingAs($userB);
         $this->postJson('/api/bank/callback', [
@@ -396,12 +396,12 @@ class BankSyncTest extends TestCase
         ])->assertStatus(422)->assertJsonPath('code', 'bank_invalid_state');
     }
 
-    public function test_auth_rejects_non_mbh_bank_and_bad_state(): void
+    public function test_auth_rejects_unknown_bank_and_bad_state(): void
     {
         $user = $this->makeUser($this->makeHousehold());
         Sanctum::actingAs($user);
 
-        $this->postJson('/api/bank/auth', ['aspsp_name' => 'OTP Bank'])
+        $this->postJson('/api/bank/auth', ['aspsp_name' => 'Ismeretlen Bank'])
             ->assertStatus(422)
             ->assertJsonPath('code', 'bank_aspsp_not_supported');
 

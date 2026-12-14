@@ -48,7 +48,7 @@ class CronController extends Controller
      * when a whole section blew up.
      */
     /**
-     * Daily MBH balance sync + consent-expiry push reminders. Counters
+     * Daily Bank balance sync + consent-expiry push reminders. Counters
      * only in the response (never amounts). not_configured is a normal
      * 200 state until the Enable Banking secrets are set; per-connection
      * failures flip ok=false without failing the whole run.

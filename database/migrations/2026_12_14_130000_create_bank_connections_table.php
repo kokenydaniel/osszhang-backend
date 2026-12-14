@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Additive only: MBH balance sync via Enable Banking.
+ * Additive only: Bank balance sync via Enable Banking.
  *
  * One connection per household+provider. session_id / account_uid are
  * stored encrypted (model casts) and never exposed by the API.
