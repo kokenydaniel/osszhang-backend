@@ -93,8 +93,32 @@ class BusinessOrderService
         if (array_key_exists('date', $validated)) {
             $businessOrder->date = $validated['date'];
         }
-        $businessOrder->paid_date = $input['paidDate'] ?? $businessOrder->paid_date;
-        $businessOrder->state = $input['state'] ?? ($businessOrder->paid_date ? 'RENDBEN' : 'KINT');
+        // `paidDate: null` is an explicit clear, distinct from omitting the
+        // field in a partial update. The null-coalescing operator would
+        // incorrectly restore the old date in the first case.
+        if (array_key_exists('paidDate', $input)) {
+            $businessOrder->paid_date = $input['paidDate'] ?: null;
+
+            if ($businessOrder->paid_date) {
+                // A recorded payment date always means the order is paid,
+                // even if a stale client sends a contradictory state.
+                $businessOrder->state = 'RENDBEN';
+            } elseif (array_key_exists('state', $input) && $input['state']) {
+                $businessOrder->state = $input['state'];
+            } else {
+                $businessOrder->state = $businessOrder->state === 'KINT_PARKOL'
+                    ? 'KINT_PARKOL'
+                    : 'KINT';
+            }
+        } elseif (array_key_exists('state', $input) && $input['state']) {
+            $businessOrder->state = $input['state'];
+
+            // Moving an order back to an unpaid/parked state must not leave
+            // behind a payment date that would make it look paid again.
+            if ($businessOrder->state !== 'RENDBEN') {
+                $businessOrder->paid_date = null;
+            }
+        }
         if (array_key_exists('orderStatus', $input) || array_key_exists('order_status', $input)) {
             $status = trim((string) ($input['orderStatus'] ?? $input['order_status'] ?? ''));
             if ($status !== '') {

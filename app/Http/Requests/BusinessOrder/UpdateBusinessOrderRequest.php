@@ -22,6 +22,7 @@ class UpdateBusinessOrderRequest extends FormRequest
             'provider' => 'sometimes|nullable|string',
             'destination' => 'sometimes|nullable|string',
             'paidDate' => 'sometimes|nullable|date',
+            'state' => 'sometimes|nullable|in:RENDBEN,KINT,KINT_PARKOL',
             'invoiceId' => 'sometimes|nullable|string',
             'hasInvoice' => 'sometimes|boolean',
             'orderStatus' => 'sometimes|nullable|string|max:100',
