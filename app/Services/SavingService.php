@@ -209,6 +209,7 @@ class SavingService
             ->whereNotNull('target_date')
             ->whereDate('target_date', '>=', $monthStart->toDateString())
             ->with('ledger')
+            ->orderBy('id')
             ->get()
             ->map(fn (Saving $saving) => $this->buildGoalBudgetRow($saving, $household, $month, $year))
             ->values()

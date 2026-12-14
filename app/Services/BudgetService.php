@@ -36,7 +36,9 @@ class BudgetService
 
         return $this->accessibleTransactionsQuery($user, $walletId)
             ->with('items')
-            ->orderBy('due_date', 'desc')
+            ->orderByDesc('due_date')
+            ->orderBy('created_at')
+            ->orderBy('id')
             ->get()
             ->map(fn ($t) => $this->sensitive->formatApi($t, $household))
             ->all();
