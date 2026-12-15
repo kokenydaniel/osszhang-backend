@@ -19,7 +19,7 @@
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.2",
         "league/flysystem-aws-s3-v3": "^3.25",
-        "openai-php/laravel": "^0.19",
+        "openai-php/laravel": "^0.22",
         "phpoffice/phpspreadsheet": "^5.7",
         "spatie/laravel-permission": "^8.6"
     },
