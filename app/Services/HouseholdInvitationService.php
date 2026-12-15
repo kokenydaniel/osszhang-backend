@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 class HouseholdInvitationService {
- public function __construct(private readonly AuthService $auth) {}
+ public function __construct(private readonly AuthService $auth, private readonly AuditLogService $audit) {}
  public static function mailConfigured(): bool {
    $mailer=(string)config('mail.default','log');
    if(in_array($mailer,['log','array',''],true)) return false;
@@ -26,6 +26,7 @@ class HouseholdInvitationService {
    if($actor->role!=='admin') throw new AuthorizationException('Csak a tulajdonos hívhat meg új tagot.');
    $token=Str::random(64);$role=$data['role'];
    $inv=HouseholdInvitation::create(['household_id'=>$actor->household_id,'invited_by'=>$actor->id,'email'=>isset($data['email'])?Str::lower(trim($data['email'])):null,'role'=>$role,'permissions'=>self::permissionsFor($role),'token_hash'=>hash('sha256',$token),'expires_at'=>now()->addDays(7)]);
+   $this->audit->record('invitation.created',$actor->id,$actor->household_id,'household_invitation',$inv->id,['role'=>$role]);
    $base=rtrim((string)env('FRONTEND_URL','https://osszhang.vercel.app'),'/');$url=$base.'/invite/'.$token;
    $mail=self::mailConfigured();
    if($mail && $inv->email){ try{Mail::raw("Meghívtak egy családba. A meghívó 7 napig érvényes és egyszer használható:\n".$url,function($m)use($inv){$m->to($inv->email)->subject('Meghívó');});}catch(\Throwable){$mail=false;} }
@@ -38,7 +39,7 @@ class HouseholdInvitationService {
  public function revoke(User $actor,int $id): array {
    if($actor->role!=='admin') throw new AuthorizationException('Csak a tulajdonos vonhat vissza meghívót.');
    $inv=HouseholdInvitation::where('household_id',$actor->household_id)->findOrFail($id);
-   if(!$inv->accepted_at) $inv->update(['revoked_at'=>now()]);
+   if(!$inv->accepted_at && !$inv->revoked_at){ $inv->update(['revoked_at'=>now()]); $this->audit->record('invitation.revoked',$actor->id,$actor->household_id,'household_invitation',$inv->id,['role'=>$inv->role]); }
    return ['message'=>'Meghívó visszavonva.'];
  }
  public function show(string $token): array { $inv=$this->findUsable($token); return ['household_name'=>$inv->household->name,'inviter_name'=>$inv->inviter?trim($inv->inviter->first_name.' '.$inv->inviter->last_name):null,'email'=>$inv->email,'role'=>$inv->role,'permissions'=>$inv->permissions,'expires_at'=>$inv->expires_at->toIso8601String()]; }
@@ -51,6 +52,7 @@ class HouseholdInvitationService {
      if(User::where('email',$email)->exists()) throw ValidationException::withMessages(['email'=>['Ezzel az e-mail címmel már van fiók. Lépj be a meglévő fiókoddal.']]);
      $user=User::create(['first_name'=>$data['first_name'],'last_name'=>$data['last_name'],'username'=>Username::uniqueFromBase(Username::fromEmail($email)),'email'=>$email,'password'=>Hash::make($data['password']),'must_change_password'=>false,'household_id'=>$inv->household_id,'role'=>$inv->role,'permissions'=>$inv->permissions]);
      $inv->update(['accepted_at'=>now(),'accepted_by'=>$user->id]);
+     $this->audit->record('invitation.accepted',$user->id,$inv->household_id,'household_invitation',$inv->id,['role'=>$inv->role]);
      $t=$user->createToken('auth_token')->plainTextToken;
      return ['access_token'=>$t,'token_type'=>'Bearer','user'=>$this->auth->buildAuthPayload($user)];
    });

@@ -15,6 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 class UserFeedbackService
 {
+    public function __construct(private readonly FileScanService $fileScan) {}
 
     public function store(
         User $user,
@@ -216,6 +217,8 @@ class UserFeedbackService
 
     private function streamAttachment(UserFeedbackReport $report, UserFeedbackReportAttachment $attachment): Response
     {
+        FileScanService::assertDownloadable($attachment->scan_status);
+
         return HouseholdFileStorage::downloadResponse(
             HouseholdFileCipher::userScope($report->user_id),
             $attachment->disk,
@@ -238,6 +241,7 @@ class UserFeedbackService
 
     private function storeAttachment(UserFeedbackReport $report, UploadedFile $file): void
     {
+        $scanStatus = $this->fileScan->scanUploadedFile($file);
         $scope = HouseholdFileCipher::userScope($report->user_id);
         $dir = 'feedback-reports/'.$report->id;
         $stored = HouseholdFileStorage::store($scope, $dir, $file);
@@ -249,6 +253,8 @@ class UserFeedbackService
             'original_name' => $stored['original_name'],
             'mime' => $stored['mime'],
             'size_bytes' => $stored['size_bytes'],
+            'scan_status' => $scanStatus,
+            'scan_checked_at' => $scanStatus === FileScanService::STATUS_PENDING ? null : now(),
         ]);
     }
 
@@ -371,6 +377,7 @@ class UserFeedbackService
                 'originalName' => $report->original_name,
                 'mime' => $report->mime,
                 'sizeBytes' => (int) $report->size_bytes,
+                'scanStatus' => FileScanService::STATUS_LEGACY,
                 'legacy' => true,
             ]];
         }
@@ -385,6 +392,7 @@ class UserFeedbackService
             'originalName' => $attachment->original_name,
             'mime' => $attachment->mime,
             'sizeBytes' => (int) $attachment->size_bytes,
+            'scanStatus' => $attachment->scan_status ?? FileScanService::STATUS_LEGACY,
             'legacy' => false,
         ];
     }

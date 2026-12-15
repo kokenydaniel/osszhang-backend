@@ -156,7 +156,7 @@ class AttachmentController extends Controller
     public function destroy(Request $request, Attachment $attachment)
     {
         $this->attachments->assertHouseholdOwnsAttachment($request->user()->household, $attachment);
-        $this->attachments->delete($attachment);
+        $this->attachments->delete($attachment, $request->user());
 
         return response()->json(['message' => 'Törölve.']);
     }

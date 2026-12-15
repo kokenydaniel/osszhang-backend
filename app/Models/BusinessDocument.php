@@ -22,9 +22,12 @@ class BusinessDocument extends Model
         'original_name',
         'mime',
         'size_bytes',
+        'scan_status',
+        'scan_checked_at',
     ];
 
     protected $casts = [
+        'scan_checked_at' => 'datetime',
         'year' => 'integer',
         'month' => 'integer',
         'size_bytes' => 'integer',

@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\AuditLogService;
 use App\Services\SharingService;
 use Illuminate\Http\Request;
 
 class SharingController extends Controller
 {
-    public function __construct(private readonly SharingService $sharing) {}
+    public function __construct(
+        private readonly SharingService $sharing,
+        private readonly AuditLogService $audit,
+    ) {}
 
     public function showSharing(Request $request)
     {
@@ -33,6 +37,17 @@ class SharingController extends Controller
         ]);
 
         $settings = $this->sharing->updateSettings($request->user()->household, $request->all());
+
+        // Mode only — member incomes/contributions are amounts and
+        // never belong in the audit log.
+        $this->audit->record(
+            'sharing.changed',
+            $request->user()->id,
+            $request->user()->household_id,
+            'household',
+            $request->user()->household_id,
+            ['mode' => $settings['mode'] ?? null],
+        );
 
         return response()->json(array_merge($settings, ['sharing' => $settings]));
     }

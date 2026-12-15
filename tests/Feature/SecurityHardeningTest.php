@@ -114,16 +114,18 @@ class SecurityHardeningTest extends TestCase
                 'first_name' => 'Teszt',
                 'last_name' => 'Felhasználó',
                 'username' => 'reg_user_'.$i,
+                'email' => 'reg_user_'.$i.'@pelda.hu',
                 'password' => 'long-enough-password',
                 'password_confirmation' => 'long-enough-password',
                 'household_name' => 'Teszt háztartás '.$i,
-            ])->assertOk();
+            ])->assertStatus(202)->assertJsonPath('status', 'waitlisted');
         }
 
         $this->postJson('/api/register', [
             'first_name' => 'Teszt',
             'last_name' => 'Felhasználó',
             'username' => 'reg_user_6',
+            'email' => 'reg_user_6@pelda.hu',
             'password' => 'long-enough-password',
             'password_confirmation' => 'long-enough-password',
             'household_name' => 'Teszt háztartás 6',

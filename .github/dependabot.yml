@@ -1,0 +1,12 @@
+# Weekly dependency updates. Composer only: PHP packages are the
+# security-relevant surface; each PR still needs a human review and
+# the test suite before merge — nothing auto-merges.
+version: 2
+updates:
+  - package-ecosystem: "composer"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"

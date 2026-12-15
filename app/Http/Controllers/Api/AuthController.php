@@ -8,15 +8,23 @@ use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\UpdateProfileRequest;
 use App\Services\AuthService;
+use App\Services\WaitlistService;
 use Illuminate\Http\Request;
 
 class AuthController extends Controller
 {
-    public function __construct(private readonly AuthService $authService) {}
+    public function __construct(
+        private readonly AuthService $authService,
+        private readonly WaitlistService $waitlistService,
+    ) {}
 
+    /**
+     * Public registration joins the waitlist only: no user, household
+     * or token is created until a platform admin approves.
+     */
     public function register(RegisterRequest $request)
     {
-        return response()->json($this->authService->register($request->validated()));
+        return response()->json($this->waitlistService->join($request->validated()), 202);
     }
 
     public function login(LoginRequest $request)

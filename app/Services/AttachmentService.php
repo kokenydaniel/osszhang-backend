@@ -22,6 +22,8 @@ class AttachmentService
 {
     public function __construct(
         private readonly TransactionSensitiveData $transactionSensitive,
+        private readonly FileScanService $fileScan,
+        private readonly AuditLogService $audit,
     ) {}
     public function store(
         Household $household,
@@ -30,6 +32,10 @@ class AttachmentService
         UploadedFile $file,
     ): array {
         $this->assertAttachableOwnedByHousehold($household, $attachable);
+
+        // Scan the plaintext before it is encrypted/stored. Without a
+        // configured scanner this honestly stays pending_scan.
+        $scanStatus = $this->fileScan->scanUploadedFile($file);
 
         $scope = HouseholdFileCipher::householdScope($household->id);
         $dir = 'h/'.$household->id.'/'.Str::snake(class_basename($attachable));
@@ -45,7 +51,18 @@ class AttachmentService
             'original_name' => $stored['original_name'],
             'mime' => $stored['mime'],
             'size_bytes' => $stored['size_bytes'],
+            'scan_status' => $scanStatus,
+            'scan_checked_at' => $scanStatus === FileScanService::STATUS_PENDING ? null : now(),
         ]);
+
+        $this->audit->record(
+            'attachment.uploaded',
+            $user->id,
+            $household->id,
+            'attachment',
+            $attachment->id,
+            $this->privatePayloadFor($attachable),
+        );
 
         return $this->format($attachment);
     }
@@ -62,14 +79,39 @@ class AttachmentService
             ->all();
     }
 
-    public function delete(Attachment $attachment): void
+    public function delete(Attachment $attachment, ?User $actor = null): void
     {
+        $householdId = $attachment->household_id;
+        $attachmentId = $attachment->id;
+        $payload = $this->privatePayloadFor($attachment->attachable);
         HouseholdFileStorage::delete($attachment->disk, $attachment->path);
         $attachment->delete();
+
+        if ($actor !== null) {
+            $this->audit->record('attachment.deleted', $actor->id, $householdId, 'attachment', $attachmentId, $payload);
+        }
+    }
+
+    /**
+     * Attachments on a private-wallet transaction are private to the
+     * wallet owner: their audit entries are hidden from everyone else.
+     */
+    private function privatePayloadFor(?Model $attachable): ?array
+    {
+        if ($attachable instanceof Transaction && $attachable->wallet_id) {
+            $wallet = $attachable->wallet;
+            if ($wallet !== null && ! $wallet->is_shared && $wallet->owner_id !== null) {
+                return ['visibility' => 'private', 'private_owner_id' => (int) $wallet->owner_id];
+            }
+        }
+
+        return null;
     }
 
     public function downloadResponse(Attachment $attachment): Response
     {
+        FileScanService::assertDownloadable($attachment->scan_status);
+
         return HouseholdFileStorage::downloadResponse(
             HouseholdFileCipher::householdScope($attachment->household_id),
             $attachment->disk,
@@ -231,6 +273,7 @@ class AttachmentService
             'originalName' => $attachment->original_name,
             'mime' => $attachment->mime,
             'sizeBytes' => $attachment->size_bytes,
+            'scanStatus' => $attachment->scan_status ?? FileScanService::STATUS_LEGACY,
             'createdAt' => $attachment->created_at?->toIso8601String(),
         ];
     }

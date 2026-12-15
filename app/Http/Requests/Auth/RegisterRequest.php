@@ -13,11 +13,15 @@ class RegisterRequest extends FormRequest
 
     public function rules(): array
     {
+        // No unique:users rules here on purpose: a duplicate e-mail
+        // must get the same generic waitlist answer as a new one, so
+        // the endpoint never reveals whether an account exists.
         return [
-            'first_name' => 'required|string|max:255',
-            'last_name' => 'required|string|max:255',
-            'username' => ['nullable', 'string', 'min:3', 'max:32', 'regex:/^[a-z0-9_]+$/', 'unique:users,username'],
-            'email' => ['required_without:username', 'nullable', 'email', 'max:255', 'unique:users,email'],
+            'first_name' => 'required_without:name|nullable|string|max:255',
+            'last_name' => 'nullable|string|max:255',
+            'name' => 'required_without:first_name|nullable|string|max:255',
+            'username' => ['nullable', 'string', 'min:3', 'max:32', 'regex:/^[a-z0-9_]+$/'],
+            'email' => ['required', 'email', 'max:255'],
             'password' => 'required|string|min:12|confirmed',
             'household_name' => 'required|string|max:255',
         ];

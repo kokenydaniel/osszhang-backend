@@ -36,6 +36,7 @@ class HouseholdService
     public function __construct(
         private readonly EncryptedRecordService $crypto,
         private readonly BankSyncService $bankSync,
+        private readonly AuditLogService $audit,
     ) {}
 
     public function show(Household $household): Household
@@ -285,7 +286,23 @@ class HouseholdService
             throw new NotFoundHttpException('A felhasználó nem tagja a háztartásodnak.');
         }
 
+        $previousRole = $member->role;
         $member->update($request->only(['role', 'permissions']));
+
+        if ($member->role !== $previousRole) {
+            $this->audit->record(
+                'member.role_changed',
+                $actor->id,
+                $actor->household_id,
+                'user',
+                $member->id,
+                [
+                    'target_name' => trim($member->first_name.' '.$member->last_name) ?: $member->username,
+                    'from_role' => $previousRole,
+                    'to_role' => $member->role,
+                ],
+            );
+        }
 
         return (new UserResource($member->fresh()))->resolve();
     }
@@ -331,8 +348,19 @@ class HouseholdService
             $household->update(['utility_split_partner_id' => null]);
         }
 
+        $removedName = trim($member->first_name.' '.$member->last_name) ?: $member->username;
+        $removedId = $member->id;
         $member->tokens()->delete();
         $member->delete();
+
+        $this->audit->record(
+            'member.removed',
+            $actor->id,
+            $actor->household_id,
+            'user',
+            $removedId,
+            ['target_name' => $removedName],
+        );
 
         return ['message' => 'Tag fiókja törölve.'];
     }

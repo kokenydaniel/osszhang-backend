@@ -24,10 +24,20 @@ class AuthService
 {
     public function __construct(private readonly WalletService $walletService) {}
 
-    public function register(array $validated): array
+    /**
+     * Create a brand-new household and its owner (role: admin).
+     *
+     * Public registration no longer calls this directly: it lands on
+     * the waitlist first (see WaitlistService), and only a platform
+     * admin approval creates the account, reusing the stored
+     * password hash. $passwordHash must already be hashed.
+     */
+    public function createHouseholdOwner(array $validated, string $passwordHash): User
     {
         $email = isset($validated['email']) && $validated['email'] ? Str::lower(trim($validated['email'])) : null;
-        $username = !empty($validated['username']) ? Username::normalize($validated['username']) : Username::uniqueFromBase(Username::fromEmail((string) $email));
+        $username = !empty($validated['username']) && ! User::where('username', Username::normalize($validated['username']))->exists()
+            ? Username::normalize($validated['username'])
+            : Username::uniqueFromBase(Username::fromEmail((string) $email));
 
         $cleanName = preg_replace('/[^A-Za-z0-9]/', '', $validated['household_name']);
         if (empty($cleanName)) {
@@ -56,25 +66,19 @@ class AuthService
             ],
         ]);
 
-        $user = User::create([
+        return User::create([
             'first_name' => $validated['first_name'],
-            'last_name' => $validated['last_name'],
+            'last_name' => $validated['last_name'] ?? '',
             'username' => $username,
             'email' => $email,
-            'password' => Hash::make($validated['password']),
+            // Already a bcrypt hash; the model's hashed cast leaves
+            // pre-hashed values untouched.
+            'password' => $passwordHash,
             'must_change_password' => false,
             'household_id' => $household->id,
             'role' => 'admin',
             'permissions' => AccessControl::MODULES,
         ]);
-
-        $token = $user->createToken('auth_token')->plainTextToken;
-
-        return [
-            'access_token' => $token,
-            'token_type' => 'Bearer',
-            'user' => $this->buildAuthPayload($user),
-        ];
     }
 
     public function login(string $username, string $password): array
