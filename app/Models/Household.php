@@ -28,7 +28,7 @@ class Household extends Model
         'sumup_import_enabled', 'sumup_merchant_code', 'sumup_api_key',
         'pocket_money_enabled', 'insurance_enabled', 'rental_enabled', 'receivables_enabled', 'travel_planner_enabled',
         'pocket_money_settings', 'insurance_settings', 'rental_settings',
-        'utility_split_enabled',
+        'utility_split_enabled', 'sharing_settings',
         'utility_split_partner_id', 'utility_templates', 'utilities_settings', 'dashboard_settings',
         'cipher_key_encrypted', 'sensitive_encrypted',
         'subscription_tier', 'subscription_status',
@@ -94,6 +94,7 @@ class Household extends Model
         'insurance_settings' => 'array',
         'rental_settings' => 'array',
         'utility_templates' => 'array',
+        'sharing_settings' => 'array',
     ];
 
     public function resolvedBudgetSettings(): array
@@ -232,6 +233,11 @@ class Household extends Model
     public function savings()
     {
         return $this->hasMany(Saving::class);
+    }
+
+    public function settlements()
+    {
+        return $this->hasMany(HouseholdSettlement::class);
     }
 
     public function wallets()

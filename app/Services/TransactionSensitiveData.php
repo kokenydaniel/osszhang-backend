@@ -58,6 +58,14 @@ class TransactionSensitiveData
             'isBudget' => (bool) $transaction->is_budget,
             'isReserve' => (bool) $transaction->is_reserve,
             'currency' => (string) ($transaction->currency ?? 'HUF'),
+            'payerUserId' => $transaction->payer_user_id !== null ? (int) $transaction->payer_user_id : null,
+            'sharingRule' => $transaction->sharing_rule,
+            'bearerShares' => is_array($transaction->bearer_shares)
+                ? collect($transaction->bearer_shares)->map(fn ($share) => [
+                    'user_id' => (int) ($share['user_id'] ?? 0),
+                    'amount' => (float) ($share['amount'] ?? 0),
+                ])->values()->all()
+                : null,
             'subItems' => collect($sensitive['subItems'] ?? [])
                 ->sortByDesc(fn ($i) => [($i['date'] ?? ''), (int) ($i['id'] ?? 0)])
                 ->map(fn ($i) => [
