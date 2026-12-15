@@ -13,7 +13,10 @@ use App\Support\ProductUpdates;
 use App\Support\SystemAnnouncements;
 use App\Support\Username;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 
@@ -23,7 +26,8 @@ class AuthService
 
     public function register(array $validated): array
     {
-        $username = Username::normalize($validated['username']);
+        $email = isset($validated['email']) && $validated['email'] ? Str::lower(trim($validated['email'])) : null;
+        $username = !empty($validated['username']) ? Username::normalize($validated['username']) : Username::uniqueFromBase(Username::fromEmail((string) $email));
 
         $cleanName = preg_replace('/[^A-Za-z0-9]/', '', $validated['household_name']);
         if (empty($cleanName)) {
@@ -56,11 +60,12 @@ class AuthService
             'first_name' => $validated['first_name'],
             'last_name' => $validated['last_name'],
             'username' => $username,
+            'email' => $email,
             'password' => Hash::make($validated['password']),
             'must_change_password' => false,
             'household_id' => $household->id,
             'role' => 'admin',
-            'permissions' => ['budget'],
+            'permissions' => AccessControl::MODULES,
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -74,8 +79,10 @@ class AuthService
 
     public function login(string $username, string $password): array
     {
-        $normalized = Username::normalize($username);
-        $user = User::where('username', $normalized)->first();
+        $identifier = Str::lower(trim($username));
+        $user = str_contains($identifier, '@')
+            ? User::where('email', $identifier)->first()
+            : User::where('username', Username::normalize($identifier))->first();
 
         if (! $user || ! Hash::check($password, $user->password)) {
             throw ValidationException::withMessages([
@@ -146,6 +153,17 @@ class AuthService
         if ($request->has('lastName')) {
             $data['last_name'] = $request->lastName;
         }
+        if ($request->has('email')) {
+            $newEmail = $request->filled('email') ? Str::lower(trim((string) $request->input('email'))) : null;
+            if ($newEmail !== ($user->email ? Str::lower($user->email) : null)) {
+                $this->assertCurrentPassword($user, (string) $request->input('current_password', ''));
+                if ($newEmail && User::where('email', $newEmail)->where('id', '!=', $user->id)->exists()) {
+                    throw ValidationException::withMessages(['email' => ['Ez az e-mail cím már foglalt.']]);
+                }
+                $data['email'] = $newEmail;
+                $data['email_verified_at'] = null;
+            }
+        }
         $passwordChanged = false;
         if ($request->filled('password')) {
             $this->assertCurrentPassword($user, (string) $request->input('current_password', ''));
@@ -164,8 +182,41 @@ class AuthService
             'firstName' => $user->first_name,
             'lastName' => $user->last_name,
             'username' => $user->username,
+            'email' => $user->email,
             'must_change_password' => (bool) $user->must_change_password,
         ];
+    }
+
+    public function forgotPassword(string $email): array
+    {
+        $email = Str::lower(trim($email));
+        $mailConfigured = HouseholdInvitationService::mailConfigured();
+        $user = User::where('email', $email)->first();
+        if ($user && $mailConfigured) {
+            $token = Str::random(64);
+            DB::table('password_reset_tokens')->updateOrInsert(['email' => $email], ['token' => Hash::make($token), 'created_at' => now()]);
+            $base = rtrim((string) env('FRONTEND_URL', 'https://osszhang.vercel.app'), '/');
+            $url = $base.'/reset-password?token='.urlencode($token).'&email='.urlencode($email);
+            try { Mail::raw("Jelszó-visszaállítás. A link 1 óráig érvényes és egyszer használható:\n".$url, fn ($m) => $m->to($email)->subject('Jelszó-visszaállítás')); } catch (\Throwable) { $mailConfigured = false; }
+        }
+        return ['message' => $mailConfigured ? 'Ha létezik fiók ezzel az e-mail címmel, elküldtük a visszaállító linket.' : 'Az e-mail küldés még nincs beállítva, ezért visszaállító linket most nem tudunk küldeni. A tulajdonos segíthet új jelszót adni.', 'mail_configured' => $mailConfigured];
+    }
+
+    public function resetPassword(string $email, string $token, string $password): array
+    {
+        $email = Str::lower(trim($email));
+        $row = DB::table('password_reset_tokens')->where('email', $email)->first();
+        if (! $row || ! $row->created_at || now()->diffInMinutes($row->created_at) > 60 || ! Hash::check($token, $row->token)) {
+            throw ValidationException::withMessages(['token' => ['A visszaállító link lejárt vagy érvénytelen. Kérj újat.']]);
+        }
+        $user = User::where('email', $email)->first();
+        if (! $user) throw ValidationException::withMessages(['email' => ['A visszaállító link érvénytelen.']]);
+        DB::transaction(function () use ($user, $email, $password) {
+            $user->update(['password' => Hash::make($password), 'must_change_password' => false]);
+            $user->tokens()->delete();
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
+        });
+        return ['message' => 'Új jelszó beállítva. Jelentkezz be az új jelszóval.'];
     }
 
     public function changePassword(User $user, string $currentPassword, string $password): array

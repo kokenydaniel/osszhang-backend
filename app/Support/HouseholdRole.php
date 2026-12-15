@@ -17,6 +17,8 @@ class HouseholdRole
 
     public const MEMBER = 'member';
 
+    public const PARTIAL = 'partial';
+
     public static function canEdit(User $user): bool
     {
         return in_array($user->role, [self::ADMIN, self::EDITOR, self::MEMBER], true);
@@ -24,7 +26,7 @@ class HouseholdRole
 
     public static function isReader(User $user): bool
     {
-        return in_array($user->role, [self::READER, self::VIEWER], true);
+        return in_array($user->role, [self::READER, self::VIEWER, self::PARTIAL], true);
     }
 
     public static function isAdmin(User $user): bool
