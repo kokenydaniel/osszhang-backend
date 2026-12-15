@@ -31,6 +31,10 @@ WORKDIR /var/www
 # Copy existing application directory contents
 COPY . /var/www
 
+# Files copied from some build contexts can arrive without world-read
+# permission; php-fpm runs as www-data and must read the application.
+RUN chmod -R a+rX /var/www
+
 # Install dependencies
 RUN composer install --no-interaction --optimize-autoloader --no-dev
 
