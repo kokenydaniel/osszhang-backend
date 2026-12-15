@@ -38,7 +38,7 @@ class WebPushSenderTest extends TestCase
         {
             public function __construct(private $ok, private $expired) {}
 
-            public function send(mixed $notifiable, Notification $notification): void
+            public function send(mixed $notifiable, Notification $notification): array
             {
                 $message = new WebPushMessage;
                 Event::dispatch(new NotificationSent(
@@ -52,6 +52,8 @@ class WebPushSenderTest extends TestCase
                     $this->expired,
                     $message,
                 ));
+
+                return [];
             }
         };
         $this->app->instance(WebPushChannel::class, $channel);
