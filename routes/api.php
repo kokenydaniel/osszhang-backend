@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\AdminHouseholdController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AdminWebhookController;
 use App\Http\Controllers\Api\AIController;
+use App\Http\Controllers\Api\AiReceiptController;
 use App\Http\Controllers\Api\AIFinanceController;
 use App\Http\Controllers\Api\AttachmentController;
 use App\Http\Controllers\Api\AuthController;
@@ -315,6 +316,13 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
 
     Route::middleware(['premium.ai', 'throttle:ai'])->group(function () {
         Route::post('/ai/query', [AIController::class, 'query'])->middleware('throttle:ai-generate');
+
+        // AI receipt extraction: photo in, extracted fields + pending
+        // receiptId out; attach links the stored image to the item so
+        // it stays with it (existing attachment list/download).
+        Route::get('/ai/receipts/usage', [AiReceiptController::class, 'usage']);
+        Route::post('/ai/receipts/extract', [AiReceiptController::class, 'extract'])->middleware('throttle:ai-generate');
+        Route::post('/ai/receipts/{id}/attach', [AiReceiptController::class, 'attach'])->whereNumber('id');
 
         Route::prefix('ai/v1')->group(function () {
             Route::post('/transactions/auto-categorize', [AIFinanceController::class, 'autoCategorizeTransaction'])->middleware('throttle:ai-generate');
