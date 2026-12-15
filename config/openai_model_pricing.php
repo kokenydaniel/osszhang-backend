@@ -2,10 +2,11 @@
 
 return [
     'source_url' => 'https://platform.openai.com/docs/pricing',
-    'last_verified' => '2026-05-28',
+    'last_verified' => '2026-12-15',
     'tier' => 'standard',
 
     'models' => [
+        'gpt-6-luna' => ['input' => 0.10, 'cached' => 0.01, 'output' => 0.50],
         'gpt-5.5' => ['input' => 5.00, 'cached' => 0.50, 'output' => 30.00],
         'gpt-5.5-pro' => ['input' => 30.00, 'cached' => null, 'output' => 180.00],
         'gpt-5.4' => ['input' => 2.50, 'cached' => 0.25, 'output' => 15.00],

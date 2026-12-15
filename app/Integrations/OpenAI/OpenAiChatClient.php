@@ -42,6 +42,24 @@ class OpenAiChatClient
         ];
     }
 
+    /**
+     * JSON chat with a single image (vision). The image is passed as a
+     * data URI so no public URL for the private receipt photo is needed.
+     * Returns the same shape as chatJson().
+     */
+    public function chatJsonWithImage(string $prompt, string $imageDataUri, array $options = []): array
+    {
+        return $this->chatJson([
+            [
+                'role' => 'user',
+                'content' => [
+                    ['type' => 'text', 'text' => $prompt],
+                    ['type' => 'image_url', 'image_url' => ['url' => $imageDataUri]],
+                ],
+            ],
+        ], $options);
+    }
+
     private function defaultModel(): string
     {
         return (string) config('openai.model', 'gpt-4o-mini');
