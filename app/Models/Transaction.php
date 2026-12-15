@@ -12,17 +12,25 @@ class Transaction extends Model
     protected $fillable = [
         'household_id', 'wallet_id', 'user_id', 'type', 'description', 'category', 'amount', 'currency',
         'due_date', 'paid_date', 'is_budget', 'is_reserve', 'encrypted_payload',
+        'payer_user_id', 'sharing_rule', 'bearer_shares',
     ];
 
     protected $casts = [
         'is_budget' => 'boolean',
         'is_reserve' => 'boolean',
         'amount' => 'float',
+        'payer_user_id' => 'integer',
+        'bearer_shares' => 'array',
     ];
 
     public function household(): BelongsTo
     {
         return $this->belongsTo(Household::class);
+    }
+
+    public function payer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'payer_user_id');
     }
 
     public function wallet(): BelongsTo

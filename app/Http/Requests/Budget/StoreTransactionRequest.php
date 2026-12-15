@@ -24,6 +24,8 @@ class StoreTransactionRequest extends FormRequest
             'isReserve' => 'boolean',
             'walletId' => 'nullable|integer|exists:wallets,id',
             'currency' => 'sometimes|string|max:8',
+            'payerUserId' => 'sometimes|nullable|integer',
+            'sharingRule' => 'sometimes|nullable|in:equal,income,fixed,own',
         ];
     }
 }

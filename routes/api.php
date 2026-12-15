@@ -36,6 +36,7 @@ use App\Http\Controllers\Api\RentalController;
 use App\Http\Controllers\Api\RentalIncomeController;
 use App\Http\Controllers\Api\RentalExpenseController;
 use App\Http\Controllers\Api\SavingController;
+use App\Http\Controllers\Api\SharingController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\UtilityController;
@@ -160,6 +161,10 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     Route::post('/household/members', [HouseholdController::class, 'addMember']);
     Route::put('/household/members/{member}', [HouseholdController::class, 'updateMember']);
     Route::delete('/household/members/{member}', [HouseholdController::class, 'deleteMember']);
+    Route::get('/household/sharing', [SharingController::class, 'showSharing']);
+    Route::put('/household/sharing', [SharingController::class, 'updateSharing']);
+    Route::get('/settlements', [SharingController::class, 'settlements']);
+    Route::post('/settlements', [SharingController::class, 'storeSettlement']);
     Route::get('/household/invitations', [HouseholdInvitationController::class, 'index']);
     Route::post('/household/invitations', [HouseholdInvitationController::class, 'store']);
     Route::delete('/household/invitations/{id}', [HouseholdInvitationController::class, 'destroy'])->whereNumber('id');

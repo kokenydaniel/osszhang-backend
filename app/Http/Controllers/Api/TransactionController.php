@@ -65,9 +65,11 @@ class TransactionController extends Controller
             'isReserve' => 'sometimes|boolean',
             'walletId' => 'sometimes|nullable|integer|exists:wallets,id',
             'currency' => 'sometimes|string|max:8',
+            'payerUserId' => 'sometimes|nullable|integer',
+            'sharingRule' => 'sometimes|nullable|in:equal,income,fixed,own',
         ]);
 
-        $input = collect(['description', 'type', 'amount', 'category', 'dueDate', 'paidDate', 'isBudget', 'isReserve', 'walletId', 'currency'])
+        $input = collect(['description', 'type', 'amount', 'category', 'dueDate', 'paidDate', 'isBudget', 'isReserve', 'walletId', 'currency', 'payerUserId', 'sharingRule'])
             ->filter(fn ($key) => $request->has($key))
             ->mapWithKeys(fn ($key) => [$key => $request->input($key)])
             ->all();

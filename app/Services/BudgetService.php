@@ -20,6 +20,7 @@ class BudgetService
         private readonly UtilitySettlementService $utilitySettlements,
         private readonly WalletProvisioningService $wallets,
         private readonly SavingService $savings,
+        private readonly SharingService $sharing,
     ) {}
 
     public function ensureHousehold(Household $household): Household
@@ -100,6 +101,10 @@ class BudgetService
             'amount' => (float) $validated['amount'],
             'subItems' => [],
         ]);
+        $this->sharing->applyToTransaction(
+            $transaction, $household, $user, $wallet, $validated,
+            (float) $validated['amount'], (string) $validated['category'],
+        );
         $transaction->save();
 
         return $this->sensitive->formatApi($transaction->load('items'), $household);
@@ -137,6 +142,7 @@ class BudgetService
         if (array_key_exists('isReserve', $input)) {
             $transaction->is_reserve = $input['isReserve'];
         }
+        $wallet = $transaction->wallet;
         if (array_key_exists('walletId', $input) && $input['walletId'] !== null) {
             $wallet = $this->resolveWalletForMutation($user, (int) $input['walletId']);
             $transaction->wallet_id = $wallet->id;
@@ -146,6 +152,10 @@ class BudgetService
         }
 
         $this->sensitive->persistSensitive($transaction, $household, $current);
+        $this->sharing->applyToTransaction(
+            $transaction, $household, $user, $wallet, $input,
+            (float) ($current['amount'] ?? 0), (string) ($current['category'] ?? ''),
+        );
         $transaction->save();
 
         return $this->sensitive->formatApi($transaction->fresh()->load('items'), $household);
@@ -331,6 +341,14 @@ class BudgetService
                 'is_reserve' => $tx->is_reserve,
             ]);
             $this->sensitive->persistSensitive($clone, $household, $sensitive);
+            $this->sharing->applyToTransaction(
+                $clone, $household, $user, $targetWallet,
+                array_filter([
+                    'payerUserId' => $tx->payer_user_id,
+                    'sharingRule' => $tx->sharing_rule,
+                ], fn ($value) => $value !== null),
+                (float) ($sensitive['amount'] ?? 0), (string) ($sensitive['category'] ?? ''),
+            );
             $clone->save();
         }
 
