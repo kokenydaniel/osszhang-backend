@@ -10,12 +10,20 @@ use Tests\Feature\Concerns\PushTestHelpers;
 use Tests\TestCase;
 class AuthInviteTest extends TestCase {
  use PushTestHelpers, RefreshDatabase;
- public function test_register_with_email_creates_owner_and_login_by_email_or_username(): void {
-  $r=$this->postJson('/api/register',['first_name'=>'Teszt','last_name'=>'Tulaj','email'=>'Tulaj@Pelda.hu','password'=>'hosszu-jelszo-123','password_confirmation'=>'hosszu-jelszo-123','household_name'=>'Teszt család'])->assertOk();
-  $this->assertSame('admin',$r->json('user.role')); $this->assertSame('tulaj@pelda.hu',$r->json('user.email'));
-  $username=$r->json('user.username');
+ public function test_register_joins_waitlist_and_approved_owner_can_login_by_email_or_username(): void {
+  $r=$this->postJson('/api/register',['first_name'=>'Teszt','last_name'=>'Tulaj','email'=>'Tulaj@Pelda.hu','password'=>'hosszu-jelszo-123','password_confirmation'=>'hosszu-jelszo-123','household_name'=>'Teszt család'])->assertStatus(202)->assertJsonPath('status','waitlisted');
+  $this->assertArrayNotHasKey('access_token',$r->json());
+  $this->assertDatabaseMissing('users',['email'=>'tulaj@pelda.hu']);
+  $this->postJson('/api/login',['username'=>'tulaj@pelda.hu','password'=>'hosszu-jelszo-123'])->assertStatus(422);
+  $admin=$this->makeUser($this->makeHousehold(),['lifetime_admin'=>true]); Sanctum::actingAs($admin);
+  $list=$this->getJson('/api/admin/waitlist')->assertOk(); $id=$list->json('data.0.id');
+  $this->assertSame('Teszt Tulaj',$list->json('data.0.name'));
+  $this->assertSame('Teszt család',$list->json('data.0.householdName'));
+  $this->postJson('/api/admin/waitlist/'.$id.'/approve')->assertOk()->assertJsonPath('data.status','approved');
+  $user=User::where('email','tulaj@pelda.hu')->firstOrFail();
+  $this->assertSame('admin',$user->role);
   $this->postJson('/api/login',['username'=>'tulaj@pelda.hu','password'=>'hosszu-jelszo-123'])->assertOk();
-  $this->postJson('/api/login',['username'=>$username,'password'=>'hosszu-jelszo-123'])->assertOk();
+  $this->postJson('/api/login',['username'=>$user->username,'password'=>'hosszu-jelszo-123'])->assertOk();
  }
  public function test_legacy_username_user_still_logs_in_and_can_add_email(): void {
   $u=$this->makeUser($this->makeHousehold(),['username'=>'regi_user','password'=>Hash::make('regi-jelszo-123')]);

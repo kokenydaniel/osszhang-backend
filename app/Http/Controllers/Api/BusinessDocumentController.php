@@ -78,7 +78,7 @@ class BusinessDocumentController extends Controller
     public function destroy(Request $request, BusinessDocument $businessDocument)
     {
         abort_if($businessDocument->household_id !== $request->user()->household_id, 404);
-        $this->documents->delete($businessDocument);
+        $this->documents->delete($businessDocument, $request->user());
 
         return response()->json(['message' => 'Törölve.']);
     }

@@ -19,6 +19,11 @@ use ZipArchive;
 
 class BusinessDocumentService
 {
+    public function __construct(
+        private readonly FileScanService $fileScan,
+        private readonly AuditLogService $audit,
+    ) {}
+
     public function listForMonth(Household $household, int $year, int $month): array
     {
         return BusinessDocument::query()
@@ -57,6 +62,8 @@ class BusinessDocumentService
             );
         }
 
+        $scanStatus = $this->fileScan->scanUploadedFile($file);
+
         $scope = HouseholdFileCipher::householdScope($household->id);
         $dir = 'business-documents/'.$household->id.'/'.$year.'-'.str_pad((string) $month, 2, '0', STR_PAD_LEFT);
         $stored = HouseholdFileStorage::store($scope, $dir, $file);
@@ -76,7 +83,11 @@ class BusinessDocumentService
             'original_name' => $stored['original_name'],
             'mime' => $stored['mime'],
             'size_bytes' => $stored['size_bytes'],
+            'scan_status' => $scanStatus,
+            'scan_checked_at' => $scanStatus === FileScanService::STATUS_PENDING ? null : now(),
         ]);
+
+        $this->audit->record('business_document.uploaded', $user->id, $household->id, 'business_document', $document->id);
 
         return $this->format($document);
     }
@@ -100,6 +111,7 @@ class BusinessDocumentService
         $dir = 'business-documents/'.$household->id.'/'.$year.'-'.str_pad((string) $month, 2, '0', STR_PAD_LEFT);
         $extension = pathinfo($originalName, PATHINFO_EXTENSION) ?: 'bin';
         $storedName = Str::uuid()->toString().'.'.$extension;
+        $scanStatus = $this->fileScan->scanContents($contents);
         $stored = HouseholdFileStorage::storeRaw($scope, $dir, $storedName, $contents, $mime);
 
         $document = BusinessDocument::create([
@@ -117,6 +129,8 @@ class BusinessDocumentService
             'original_name' => $originalName,
             'mime' => $mime,
             'size_bytes' => $stored['size_bytes'],
+            'scan_status' => $scanStatus,
+            'scan_checked_at' => $scanStatus === FileScanService::STATUS_PENDING ? null : now(),
         ]);
 
         return $this->format($document);
@@ -136,14 +150,22 @@ class BusinessDocumentService
         }
     }
 
-    public function delete(BusinessDocument $document): void
+    public function delete(BusinessDocument $document, ?User $actor = null): void
     {
+        $householdId = $document->household_id;
+        $documentId = $document->id;
         HouseholdFileStorage::delete($document->disk, $document->path);
         $document->delete();
+
+        if ($actor !== null) {
+            $this->audit->record('business_document.deleted', $actor->id, $householdId, 'business_document', $documentId);
+        }
     }
 
     public function downloadResponse(BusinessDocument $document): Response
     {
+        FileScanService::assertDownloadable($document->scan_status);
+
         return HouseholdFileStorage::downloadResponse(
             HouseholdFileCipher::householdScope($document->household_id),
             $document->disk,
@@ -185,6 +207,9 @@ class BusinessDocumentService
 
         foreach ($documents as $index => $doc) {
             $expectedBytes = $doc->size_bytes > 0 ? $doc->size_bytes : null;
+            if ($doc->scan_status === FileScanService::STATUS_REJECTED) {
+                continue;
+            }
             $plaintext = HouseholdFileStorage::tryReadDecrypted(
                 $scope,
                 $doc->disk,
@@ -254,6 +279,7 @@ class BusinessDocumentService
             'originalName' => $document->original_name,
             'mime' => $document->mime,
             'sizeBytes' => $document->size_bytes,
+            'scanStatus' => $document->scan_status ?? FileScanService::STATUS_LEGACY,
             'createdAt' => $document->created_at?->toIso8601String(),
         ];
     }

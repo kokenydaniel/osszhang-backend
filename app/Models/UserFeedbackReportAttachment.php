@@ -14,6 +14,12 @@ class UserFeedbackReportAttachment extends Model
         'original_name',
         'mime',
         'size_bytes',
+        'scan_status',
+        'scan_checked_at',
+    ];
+
+    protected $casts = [
+        'scan_checked_at' => 'datetime',
     ];
 
     public function report(): BelongsTo

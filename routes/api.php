@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\AdminProductUpdateController;
 use App\Http\Controllers\Api\AdminAnnouncementController;
 use App\Http\Controllers\Api\AdminAuditLogController;
+use App\Http\Controllers\Api\AdminWaitlistController;
+use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AdminFeatureController;
 use App\Http\Controllers\Api\AdminHouseholdController;
 use App\Http\Controllers\Api\AdminUserController;
@@ -91,6 +93,12 @@ Route::middleware(['auth:sanctum', 'platform.admin'])->prefix('admin')->group(fu
     Route::patch('/features/{key}', [AdminFeatureController::class, 'update']);
 
     Route::get('/audit-logs', [AdminAuditLogController::class, 'index']);
+
+    // Registration waitlist: public sign-ups land here first; only a
+    // platform admin approval creates the user + household.
+    Route::get('/waitlist', [AdminWaitlistController::class, 'index']);
+    Route::post('/waitlist/{id}/approve', [AdminWaitlistController::class, 'approve'])->whereNumber('id');
+    Route::post('/waitlist/{id}/reject', [AdminWaitlistController::class, 'reject'])->whereNumber('id');
     Route::get('/webhooks', [AdminWebhookController::class, 'index']);
     Route::post('/webhooks', [AdminWebhookController::class, 'store']);
     Route::delete('/webhooks/{webhook}', [AdminWebhookController::class, 'destroy']);
@@ -152,6 +160,10 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     Route::post('/push-notifications/subscriptions', [PushNotificationController::class, 'storeSubscription']);
     Route::delete('/push-notifications/subscriptions', [PushNotificationController::class, 'destroySubscription']);
     Route::post('/push-notifications/test', [PushNotificationController::class, 'test']);
+
+    // Household audit log (newest first; partial members are blocked
+    // by the household.editor middleware and the controller).
+    Route::get('/audit-logs', [AuditLogController::class, 'index']);
 
     Route::get('/household', [HouseholdController::class, 'show']);
     Route::put('/household', [HouseholdController::class, 'update']);
