@@ -14,7 +14,7 @@
         "guzzlehttp/guzzle": "^7.8",
         "laravel-notification-channels/webpush": "^13.0",
         "laravel/cashier": "^16.5",
-        "laravel/framework": "^12.0",
+        "laravel/framework": "^13.46",
         "laravel/passkeys": "^0.3.0",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.2",
