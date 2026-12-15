@@ -2,7 +2,7 @@
   "version": 1,
   "generated_at": "2026-06-23T11:29:09.236Z",
   "app_name": "Összhang",
-  "chunk_count": 228,
+  "chunk_count": 204,
   "chunks": [
     {
       "id": "core.rules",
@@ -33,7 +33,7 @@
         "modul",
         "navigáció"
       ],
-      "body": "Fő útvonalak:\n- Irányítópult: /\n- Súgó oldal: /help\n- Csomagok: /pricing\n- Beállítások: /settings\n- Beállítások → Profil: /settings?tab=profile\n- Beállítások → Háztartás (tagok): /settings?tab=household\n- Beállítások → Modulok (kategóriák, modul kapcsolók): /settings?tab=modules\n- Beállítások → Előfizetés: /settings?tab=billing\n- Visszajelzés: /feedback\n\nModulok:\n- Költségvetés: /budget (modul: budget)\n- Megtakarítás: /savings (modul: savings)\n- Tartozások: /debts (modul: debts)\n- Rezsi: /utilities (modul: utilities)\n- Közműórák: /meters (modul: meters)\n- Vállalkozás: /business (modul: business)\n- Zsebpénz: /pocket-money (modul: pocket_money)\n- Biztosítások: /insurance (modul: insurance)\n- Bérbeadás: /rental (modul: rental)\n- Kintlévőség: /receivables (modul: receivables)\n- Utazástervező: /tools/travel (modul: travel_planner)"
+      "body": "Fő útvonalak:\n- Irányítópult: /\n- Súgó oldal: /help\n- Csomagok: /pricing\n- Beállítások: /settings\n- Beállítások → Profil: /settings?tab=profile\n- Beállítások → Háztartás (tagok): /settings?tab=household\n- Beállítások → Modulok (kategóriák, modul kapcsolók): /settings?tab=modules\n- Beállítások → Előfizetés: /settings?tab=billing\n- Visszajelzés: /feedback\n\nModulok:\n- Költségvetés: /budget (modul: budget)\n- Megtakarítás: /savings (modul: savings)\n- Tartozások: /debts (modul: debts)\n- Rezsi: /utilities (modul: utilities)\n- Közműórák: /meters (modul: meters)\n- Vállalkozás: /business (modul: business)\n- Zsebpénz: /pocket-money (modul: pocket_money)\n- Biztosítások: /insurance (modul: insurance)\n- Bérbeadás: /rental (modul: rental)\n- Kintlévőség: /receivables (modul: receivables)"
     },
     {
       "id": "core.tiers",
@@ -47,7 +47,7 @@
         "előfizetés",
         "ár"
       ],
-      "body": "Ingyenes: költségvetés + 1 közös kassza.\nPro: megtakarítás, tartozás, rezsi, közműórák, zsebpénz, biztosítás, bérbeadás, kintlévőség, privát kasszák, rezsimegosztás.\nPremium: minden Pro + vállalkozás, webshop importok, AI funkciók, utazástervező, csatolások, SumUp import."
+      "body": "Ingyenes: költségvetés + 1 közös kassza.\nPro: megtakarítás, tartozás, rezsi, közműórák, zsebpénz, biztosítás, bérbeadás, kintlévőség, privát kasszák, rezsimegosztás.\nPremium: minden Pro + vállalkozás, webshop importok, AI funkciók, csatolások, SumUp import."
     },
     {
       "id": "guide.dashboard",
@@ -127,7 +127,7 @@
       ],
       "path": "/savings",
       "moduleId": "savings",
-      "body": "Megtakarítási célok, bankszámlák és állampapírok egy helyen.\n\nA Megtakarítás modulban nyilvántartod a számláidat, céljaidat és portfóliódat. A Pro csomag része; a háztartásban külön be kell kapcsolni.\n\nElső lépések:\n1. Beállítások → Modulok: kapcsold be a Megtakarítást.\n2. Menj a Megtakarítások menüpontra.\n3. Hozz létre számlát vagy célt, majd rögzíts befizetést vagy egyenleget.\n\nFunkciók:\n- Számlák és célok: Bankszámla, készpénz, megtakarítási cél összeggel és határidővel.\n- Állampapír / befektetés: Külön portfólió tételek árfolyammal.\n- Havi befizetés: Tervezett havi összeg a célokhoz.\n- Utazás kapcsolat: Utazástervezőből menthető megtakarítási célként (Premium).\n\nTippek:\n- A megtakarítás számlák nem számítanak bele a költségvetés „Marad” összegébe — külön modul.\n- Állampapírnál add meg a lejáratot, hogy időben emlékeztessen a következő kamatra.\n- Mozgásokat (befizetés/kivét) mindig rögzítsd — így marad pontos az egyenleg.\n\nRészletes súgó:\nK: Számlák és célok\nV: Bankszámla, készpénz, megtakarítási cél összeggel és határidővel.\n\nK: Állampapír / befektetés\nV: Külön portfólió tételek árfolyammal.\n\nK: Havi befizetés\nV: Tervezett havi összeg a célokhoz.\n\nK: Utazás kapcsolat\nV: Utazástervezőből menthető megtakarítási célként (Premium).\n\nK: Mit mutat a személyes megtakarítás összesítő?\nV: Saját és közös bankszámlák egyenlege — nem tartalmazza a Little Loom számlákat.\n\nK: Mit mutat a vállalkozási / feleség számla összesítő?\nV: A vállalkozáshoz / feleséghez kötött számlák és papírok összege.\n\nK: Mit jelent a teljes vagyon?\nV: Számlák + állampapírok együtt, minden tulajdonosra.\n\nK: Mit jelent a befektetési arány?\nV: Az állampapírok aránya a teljes vagyonban — likvid vs. lekötött.\n\nK: Hogyan nevezzek el számlát?\nV: Bank vagy számla neve (pl. OTP megtakarítás, Revolut).\n\nK: Hogyan működik a deviza (EUR/USD) rögzítés?\nV: A számla pénzneme. Az árfolyam a fejlécben állítható.\n\nK: Mi a számla tulajdonos mező?\nV: Kié a számla: saját, közös, vagy Little Loom.\n\nK: Hogyan nevezzek el állampapírt?\nV: Papír megnevezése (pl. PEMÁP 2028, FixMÁP).\n\nK: Mi az állampapír típus?\nV: Állampapír típusa — befolyásolja a kamatszámítást.\n\nK: Mi a befektetett tőke?\nV: Befektetett tőke összege vásárláskor.\n\nK: Mi a lejárati névérték?\nV: Lejáratkor kapott névérték (pl. DKJ 360 000 Ft). Független a MÁK aktuális értéktől, ha közben kivettél a papírból.\n\nK: Mi a hozam / kamat mező?\nV: Éves hozam / kamat százalékban — becsléshez és dashboard emlékeztetőhöz.\n\nK: Mi a vásárlás dátuma?\nV: Mikor vásároltad a papírt.\n\nK: Mi a lejárat dátuma?\nV: Lejárat dátuma — opcionális, emlékeztetőhöz.\n\nK: Mi a következő kamatkifizetés összege?\nV: FixMÁP-hoz hasonló: következő kamatkifizetés összege.\n\nK: Mi a kamat dátuma?\nV: Következő kamat vagy kupon dátuma.\n\nK: Hogyan rögzítek befizetést vagy kivétet?\nV: Befizetés (+) vagy kivét (−) — módosítja a számla egyenlegét.\n\nK: Mi a mozgás megjegyzése?\nV: Opcionális megjegyzés a mozgáshoz.\n\nK: Hogyan szerkesztek korábbi mozgást?\nV: Korábbi tétel javítása: szerkesztés gomb, majd Mentés. Törlés a kuka ikonnal.\n\nK: Tipp\nV: A megtakarítás számlák nem számítanak bele a költségvetés „Marad” összegébe — külön modul.\n\nK: Tipp\nV: Állampapírnál add meg a lejáratot, hogy időben emlékeztessen a következő kamatra.\n\nK: Tipp\nV: Mozgásokat (befizetés/kivét) mindig rögzítsd — így marad pontos az egyenleg."
+      "body": "Megtakarítási célok, bankszámlák és állampapírok egy helyen.\n\nA Megtakarítás modulban nyilvántartod a számláidat, céljaidat és portfóliódat. A Pro csomag része; a háztartásban külön be kell kapcsolni.\n\nElső lépések:\n1. Beállítások → Modulok: kapcsold be a Megtakarítást.\n2. Menj a Megtakarítások menüpontra.\n3. Hozz létre számlát vagy célt, majd rögzíts befizetést vagy egyenleget.\n\nFunkciók:\n- Számlák és célok: Bankszámla, készpénz, megtakarítási cél összeggel és határidővel.\n- Állampapír / befektetés: Külön portfólió tételek árfolyammal.\n- Havi befizetés: Tervezett havi összeg a célokhoz.\n\nTippek:\n- A megtakarítás számlák nem számítanak bele a költségvetés „Marad” összegébe — külön modul.\n- Állampapírnál add meg a lejáratot, hogy időben emlékeztessen a következő kamatra.\n- Mozgásokat (befizetés/kivét) mindig rögzítsd — így marad pontos az egyenleg.\n\nRészletes súgó:\nK: Számlák és célok\nV: Bankszámla, készpénz, megtakarítási cél összeggel és határidővel.\n\nK: Állampapír / befektetés\nV: Külön portfólió tételek árfolyammal.\n\nK: Havi befizetés\nV: Tervezett havi összeg a célokhoz.\n\nK: Mit mutat a személyes megtakarítás összesítő?\nV: Saját és közös bankszámlák egyenlege — nem tartalmazza a Little Loom számlákat.\n\nK: Mit mutat a vállalkozási / feleség számla összesítő?\nV: A vállalkozáshoz / feleséghez kötött számlák és papírok összege.\n\nK: Mit jelent a teljes vagyon?\nV: Számlák + állampapírok együtt, minden tulajdonosra.\n\nK: Mit jelent a befektetési arány?\nV: Az állampapírok aránya a teljes vagyonban — likvid vs. lekötött.\n\nK: Hogyan nevezzek el számlát?\nV: Bank vagy számla neve (pl. OTP megtakarítás, Revolut).\n\nK: Hogyan működik a deviza (EUR/USD) rögzítés?\nV: A számla pénzneme. Az árfolyam a fejlécben állítható.\n\nK: Mi a számla tulajdonos mező?\nV: Kié a számla: saját, közös, vagy Little Loom.\n\nK: Hogyan nevezzek el állampapírt?\nV: Papír megnevezése (pl. PEMÁP 2028, FixMÁP).\n\nK: Mi az állampapír típus?\nV: Állampapír típusa — befolyásolja a kamatszámítást.\n\nK: Mi a befektetett tőke?\nV: Befektetett tőke összege vásárláskor.\n\nK: Mi a lejárati névérték?\nV: Lejáratkor kapott névérték (pl. DKJ 360 000 Ft). Független a MÁK aktuális értéktől, ha közben kivettél a papírból.\n\nK: Mi a hozam / kamat mező?\nV: Éves hozam / kamat százalékban — becsléshez és dashboard emlékeztetőhöz.\n\nK: Mi a vásárlás dátuma?\nV: Mikor vásároltad a papírt.\n\nK: Mi a lejárat dátuma?\nV: Lejárat dátuma — opcionális, emlékeztetőhöz.\n\nK: Mi a következő kamatkifizetés összege?\nV: FixMÁP-hoz hasonló: következő kamatkifizetés összege.\n\nK: Mi a kamat dátuma?\nV: Következő kamat vagy kupon dátuma.\n\nK: Hogyan rögzítek befizetést vagy kivétet?\nV: Befizetés (+) vagy kivét (−) — módosítja a számla egyenlegét.\n\nK: Mi a mozgás megjegyzése?\nV: Opcionális megjegyzés a mozgáshoz.\n\nK: Hogyan szerkesztek korábbi mozgást?\nV: Korábbi tétel javítása: szerkesztés gomb, majd Mentés. Törlés a kuka ikonnal.\n\nK: Tipp\nV: A megtakarítás számlák nem számítanak bele a költségvetés „Marad” összegébe — külön modul.\n\nK: Tipp\nV: Állampapírnál add meg a lejáratot, hogy időben emlékeztessen a következő kamatra.\n\nK: Tipp\nV: Mozgásokat (befizetés/kivét) mindig rögzítsd — így marad pontos az egyenleg."
     },
     {
       "id": "guide.debts",
@@ -290,26 +290,6 @@
       "body": "Ki mennyivel tartozik neked — magán kölcsönök és előlegek.\n\nA Kintlévőség modulban nyilvántartod, kinek adtál pénzt és mennyi a hátralék. Pro csomag.\n\nElső lépések:\n1. Kintlévőség menü → Új kapcsolat vagy tétel.\n2. Rögzíts kölcsönt vagy előleget, majd a visszafizetéseket.\n\nFunkciók:\n- Nyitott összeg: Összesítő az irányítópulton is megjelenik.\n\nTippek:\n- Minden visszafizetést külön rögzíts — így látszik a hátralék csökkenése.\n- Előleg és kölcsön külön tételként kezelhető ugyanannál a személynél.\n- Az irányítópulton összesítve látod, mennyi pénz van még nálad másoknál.\n\nRészletes súgó:\nK: Mire való a kintlévőség modul?\nV: Magán kölcsönök, előlegek és visszafizetendő összegek nyilvántartása — ki mennyivel tartozik neked, mennyi a hátralék.\n\nK: Hogyan rögzítek új kintlévőséget?\nV: Kintlévőség menü → Új kapcsolat vagy tétel → kölcsön vagy előleg összeg → visszafizetések rögzítése.\n\nK: Hol látom az összesítést?\nV: Az irányítópulton megjelenik a nyitott kintlévőség összege, ha a modul be van kapcsolva.\n\nK: Nyitott összeg\nV: Összesítő az irányítópulton is megjelenik.\n\nK: Mit mutat a kintlévőség összesítő?\nV: Magán kölcsönök és előlegek — összesen ennyi pénz van még nálad másoknál (a Kintlévőség modulból).\n\nK: Tipp\nV: Minden visszafizetést külön rögzíts — így látszik a hátralék csökkenése.\n\nK: Tipp\nV: Előleg és kölcsön külön tételként kezelhető ugyanannál a személynél.\n\nK: Tipp\nV: Az irányítópulton összesítve látod, mennyi pénz van még nálad másoknál."
     },
     {
-      "id": "guide.travel_planner",
-      "area": "travel_planner",
-      "title": "Utazástervező",
-      "keywords": [
-        "utazás",
-        "travel",
-        "útitervező",
-        "nyaralás",
-        "költség",
-        "útvonal",
-        "pdf",
-        "Utazástervező",
-        "AI utazásköltség-tervező és megtakarítási terv.",
-        "Az Utazástervező AI-val becsüli az utazás költségét, összeveti a pénzügyeiddel, és PDF-et is készíthetsz. Premium csomag."
-      ],
-      "path": "/tools/travel",
-      "moduleId": "travel_planner",
-      "body": "AI utazásköltség-tervező és megtakarítási terv.\n\nAz Utazástervező AI-val becsüli az utazás költségét, összeveti a pénzügyeiddel, és PDF-et is készíthetsz. Premium csomag.\n\nElső lépések:\n1. Okos eszközök → Utazástervező menü.\n2. Töltsd ki az űrlapot (úti cél, napok, keret, közlekedés).\n3. Generálás után szerkesztheted a költségeket és letöltheted a PDF-et.\n\nFunkciók:\n- Költségbontás: Szállás, étel, közlekedés, programok külön.\n- Belefér elemzés: Összevetés a megtakarításoddal és havi kapacitással.\n- Megosztás: Tételenként megosztható költség (pl. két pár).\n\nTippek:\n- Ha a szállás vagy jegy már megvan, jelöld „megvan” — nem számolja újra a költséget.\n- A „Belefér” elemzés a Marad + utazásra szánt megtakarítás alapján számol — pillanatkép.\n- PDF exporttal elmentheted a tervet — hasznos megosztani a társaddal is.\n\nRészletes súgó:\nK: Költségbontás\nV: Szállás, étel, közlekedés, programok külön.\n\nK: Belefér elemzés\nV: Összevetés a megtakarításoddal és havi kapacitással.\n\nK: Megosztás\nV: Tételenként megosztható költség (pl. két pár).\n\nK: Mi a pénz célhelye?\nV: Úti cél — város vagy régió. Külföldnél a költség becslés forintban, de EUR árfolyam megjegyzéssel.\n\nK: Mi az indulási hely?\nV: Indulási hely — autó/vonat költséghez. Alapértelmezés: Budapest.\n\nK: Hány napot adjak meg?\nV: Az utazás teljes napjainak száma (max. 90).\n\nK: Mi a teljes utazási keret?\nV: A teljes utazásra szánt keret forintban. Ha irreálisan alacsony, a terv a reális minimumot mutatja.\n\nK: Mi a tervezett indulás dátuma?\nV: Tervezett indulás — megtakarítási terv és havi félretétel számításához.\n\nK: Mi az utazók száma?\nV: Utazók száma — szállás, étkezés és jegyek költségét szorozza.\n\nK: Mi az utazás stílusa?\nV: Utazás jellege — befolyásolja a napi program és költség szintet.\n\nK: Mi a szállás preferencia?\nV: Szállás preferencia — hostel, apartman vagy hotel ársáv.\n\nK: Milyen közlekedési módok vannak?\nV: Közlekedés: autó (üzemanyag + útdíj + parkolás), repülő (realisztikus jegy), vonat/busz, vagy vegyes minimum.\n\nK: Mit jelent, ha a közlekedés már megvan?\nV: Ha a repülőjegy / vonatjegy / autó utazás már megvan, a közlekedési költség nem számít újra — csak a helyszíni kiadások.\n\nK: Mit jelent, ha a szállás már megvan?\nV: Ha a szállás már le van foglalva vagy megvan, a szállásköltség nem számít újra — csak étkezés, programok és egyéb kiadások.\n\nK: Mi az autó fogyasztás mező?\nV: Autó fogyasztása liter/100 km — pl. 6.5 (kompakt) vagy 9 (SUV). Ez alapján számol az üzemanyagár.\n\nK: Hogyan mentek megtakarítási célként?\nV: Megtakarítási célként menti a becsült összköltséget — megjelenik a Megtakarítások modulban és a költségvetésben.\n\nK: Mit jelent a „Belefér az utazás?”\nV: Összefoglaló: a Marad, a megtakarítás, a rendelkezésre álló összeg és a havi kapacitás alapján dönti el, befér-e az utazás.\n\nK: Mi a szabad keret az utazástervezőben?\nV: Az aktuális hónap szabad kerete a költségvetésben — ugyanaz, mint a „Marad” kártya. Pillanatkép az adott hónapra, nem havi átlag.\n\nK: Mi számít utazásra fordítható megtakarításnak?\nV: „Számít a felső összesítőbe” tételek forintra váltva (ugyanaz az árfolyam, mint a Megtakarítások oldalon). Kimarad: Államkincstár és a külön csoport (pl. vállalkozás). A lista a beleszámított és kimaradó tételeket mutatja.\n\nK: Mi a rendelkezésre álló összeg?\nV: Marad + utazásra számítható megtakarítás. Ez áll rendelkezésre az utazás fedezetére most.\n\nK: Honnan jön a teljes utazási költség?\nV: Az AI által becsült teljes utazási költség. Ha a rendelkezésre álló összeg nem fedezi, a hiányt havi félretétellel lehet pótolni az indulásig.\n\nK: Mi a havi megtakarítási kapacitás?\nV: Az elmúlt 3 hónap átlagos többlete: bevétel − kifizetett kiadás. Megmutatja, mennyit tudsz havonta félretenni — nem ugyanaz, mint a Marad.\n\nK: Mennyi kell havonta félretenni?\nV: Ennyi Ft havi megtakarítás kellene a hiány pótlásához a megadott indulásig.\n\nK: Mit mutat az összehasonlító táblázat?\nV: Minimum (padló), megadott keret, aktuális terv és komfort szint összehasonlítása.\n\nK: Hogyan módosíthatom a költségeket?\nV: A tételeket kifizetettnek jelölheted (nem számít a hátralévőbe), kizárhatod (pl. nincs biztosítás), módosíthatod az összeget, vagy adhatsz hozzá újat. A „Befér az utazás?” a hátralévő költség alapján számol újra.\n\nK: Hogyan működik a költségmegosztás?\nV: Megosztott tételnél a teljes összeg több fél között oszlik (pl. 2 = két házaspár felezi a szállást). A költségvetésbe és a „Belefér” számításba csak a mi részünk kerül.\n\nK: Tipp\nV: Ha a szállás vagy jegy már megvan, jelöld „megvan” — nem számolja újra a költséget.\n\nK: Tipp\nV: A „Belefér” elemzés a Marad + utazásra szánt megtakarítás alapján számol — pillanatkép.\n\nK: Tipp\nV: PDF exporttal elmentheted a tervet — hasznos megosztani a társaddal is."
-    },
-    {
       "id": "guide.settings",
       "area": "settings",
       "title": "Beállítások",
@@ -344,11 +324,10 @@
         "stripe",
         "upgrade",
         "Csomagok és előfizetés",
-        "Ingyenes, Pro és Premium csomagok összehasonlítása.",
-        "Az ingyenes csomagban a költségvetés és egy közös kassza érhető el. A Pro bővíti megtakarítással, tartozással, rezsi modulokkal. A Premium vállalkozást, AI funkciókat és utazástervezőt ad."
+        "Ingyenes, Pro és Premium csomagok összehasonlítása."
       ],
       "path": "/pricing",
-      "body": "Ingyenes, Pro és Premium csomagok összehasonlítása.\n\nAz ingyenes csomagban a költségvetés és egy közös kassza érhető el. A Pro bővíti megtakarítással, tartozással, rezsi modulokkal. A Premium vállalkozást, AI funkciókat és utazástervezőt ad.\n\nElső lépések:\n1. Menj az Árazás oldalra (/pricing) vagy Beállítások → Előfizetés.\n2. Válaszd ki a havi vagy éves számlázást.\n3. A fizetés Stripe-on keresztül történik.\n\nFunkciók:\n- Pro: Privát kasszák, megtakarítás, tartozás, rezsi, órák, zsebpénz, biztosítás, bérbeadás.\n- Premium: Minden Pro + vállalkozás, importok, AI, utazástervező, csatolások.\n\nTippek:\n- Pro modul bekapcsolása önmagában nem elég — a csomagodnak is tartalmaznia kell.\n- Éves előfizetésnél általában kedvezőbb a havi ár — a Beállítások → Előfizetésben választható.\n- Váltás után az adataid megmaradnak — csak a funkciók érhetők el a csomag szerint.\n\nRészletes súgó:\nK: Mit tartalmaz az ingyenes csomag?\nV: Költségvetés modul és egy közös kassza — minden háztartás alapja.\n\nK: Mit ad a Pro csomag?\nV: Privát kasszák, megtakarítás, tartozás, rezsi, közműórák, zsebpénz, biztosítás, bérbeadás, kintlévőség, rezsimegosztás.\n\nK: Mit ad a Premium csomag?\nV: Minden Pro funkció + vállalkozás modul, webshop importok (Shopify, WooCommerce, UNAS), AI elemzések, utazástervező, dokumentum csatolások, SumUp import.\n\nK: Hol kezelem az előfizetést?\nV: Beállítások → Előfizetés fül, vagy az Árazás oldal (/pricing). A fizetés Stripe-on keresztül történik.\n\nK: Pro\nV: Privát kasszák, megtakarítás, tartozás, rezsi, órák, zsebpénz, biztosítás, bérbeadás.\n\nK: Premium\nV: Minden Pro + vállalkozás, importok, AI, utazástervező, csatolások.\n\nK: Tipp\nV: Pro modul bekapcsolása önmagában nem elég — a csomagodnak is tartalmaznia kell.\n\nK: Tipp\nV: Éves előfizetésnél általában kedvezőbb a havi ár — a Beállítások → Előfizetésben választható.\n\nK: Tipp\nV: Váltás után az adataid megmaradnak — csak a funkciók érhetők el a csomag szerint."
+      "body": "Ingyenes, Pro és Premium csomagok összehasonlítása.\n\nAz ingyenes csomagban a költségvetés és egy közös kassza érhető el. A Pro bővíti megtakarítással, tartozással, rezsi modulokkal. A Premium vállalkozást, AI funkciókat ad.\n\nElső lépések:\n1. Menj az Árazás oldalra (/pricing) vagy Beállítások → Előfizetés.\n2. Válaszd ki a havi vagy éves számlázást.\n3. A fizetés Stripe-on keresztül történik.\n\nFunkciók:\n- Pro: Privát kasszák, megtakarítás, tartozás, rezsi, órák, zsebpénz, biztosítás, bérbeadás.\n- Premium: Minden Pro + vállalkozás, importok, AI, csatolások.\n\nTippek:\n- Pro modul bekapcsolása önmagában nem elég — a csomagodnak is tartalmaznia kell.\n- Éves előfizetésnél általában kedvezőbb a havi ár — a Beállítások → Előfizetésben választható.\n- Váltás után az adataid megmaradnak — csak a funkciók érhetők el a csomag szerint.\n\nRészletes súgó:\nK: Mit tartalmaz az ingyenes csomag?\nV: Költségvetés modul és egy közös kassza — minden háztartás alapja.\n\nK: Mit ad a Pro csomag?\nV: Privát kasszák, megtakarítás, tartozás, rezsi, közműórák, zsebpénz, biztosítás, bérbeadás, kintlévőség, rezsimegosztás.\n\nK: Mit ad a Premium csomag?\nV: Minden Pro funkció + vállalkozás modul, webshop importok (Shopify, WooCommerce, UNAS), AI elemzések, dokumentum csatolások, SumUp import.\n\nK: Hol kezelem az előfizetést?\nV: Beállítások → Előfizetés fül, vagy az Árazás oldal (/pricing). A fizetés Stripe-on keresztül történik.\n\nK: Pro\nV: Privát kasszák, megtakarítás, tartozás, rezsi, órák, zsebpénz, biztosítás, bérbeadás.\n\nK: Premium\nV: Minden Pro + vállalkozás, importok, AI, csatolások.\n\nK: Tipp\nV: Pro modul bekapcsolása önmagában nem elég — a csomagodnak is tartalmaznia kell.\n\nK: Tipp\nV: Éves előfizetésnél általában kedvezőbb a havi ár — a Beállítások → Előfizetésben választható.\n\nK: Tipp\nV: Váltás után az adataid megmaradnak — csak a funkciók érhetők el a csomag szerint."
     },
     {
       "id": "guide.wallets",
@@ -2606,282 +2585,6 @@
         "Éves CSV export: ingatlanok és havi bevételek (pontosvesszővel elválasztva, Excelhez)."
       ],
       "body": "Éves CSV export: ingatlanok és havi bevételek (pontosvesszővel elválasztva, Excelhez)."
-    },
-    {
-      "id": "travel.destination",
-      "area": "travel",
-      "title": "Utazástervező — destination",
-      "keywords": [
-        "travel",
-        "destination",
-        "destination",
-        "Úti cél — város vagy régió. Külföldnél a költség becslés forintban, de EUR árfolyam megjegyzéssel."
-      ],
-      "body": "Úti cél — város vagy régió. Külföldnél a költség becslés forintban, de EUR árfolyam megjegyzéssel."
-    },
-    {
-      "id": "travel.origin",
-      "area": "travel",
-      "title": "Utazástervező — origin",
-      "keywords": [
-        "travel",
-        "origin",
-        "origin",
-        "Indulási hely — autó/vonat költséghez. Alapértelmezés: Budapest."
-      ],
-      "body": "Indulási hely — autó/vonat költséghez. Alapértelmezés: Budapest."
-    },
-    {
-      "id": "travel.duration",
-      "area": "travel",
-      "title": "Utazástervező — duration",
-      "keywords": [
-        "travel",
-        "duration",
-        "duration",
-        "Az utazás teljes napjainak száma (max. 90)."
-      ],
-      "body": "Az utazás teljes napjainak száma (max. 90)."
-    },
-    {
-      "id": "travel.budget",
-      "area": "travel",
-      "title": "Utazástervező — budget",
-      "keywords": [
-        "travel",
-        "budget",
-        "budget",
-        "A teljes utazásra szánt keret forintban. Ha irreálisan alacsony, a terv a reális minimumot mutatja."
-      ],
-      "body": "A teljes utazásra szánt keret forintban. Ha irreálisan alacsony, a terv a reális minimumot mutatja."
-    },
-    {
-      "id": "travel.targetDate",
-      "area": "travel",
-      "title": "Utazástervező — targetDate",
-      "keywords": [
-        "travel",
-        "targetDate",
-        "targetDate",
-        "Tervezett indulás — megtakarítási terv és havi félretétel számításához."
-      ],
-      "body": "Tervezett indulás — megtakarítási terv és havi félretétel számításához."
-    },
-    {
-      "id": "travel.travelers",
-      "area": "travel",
-      "title": "Utazástervező — travelers",
-      "keywords": [
-        "travel",
-        "travelers",
-        "travelers",
-        "Utazók száma — szállás, étkezés és jegyek költségét szorozza."
-      ],
-      "body": "Utazók száma — szállás, étkezés és jegyek költségét szorozza."
-    },
-    {
-      "id": "travel.tripStyle",
-      "area": "travel",
-      "title": "Utazástervező — tripStyle",
-      "keywords": [
-        "travel",
-        "tripStyle",
-        "tripStyle",
-        "Utazás jellege — befolyásolja a napi program és költség szintet."
-      ],
-      "body": "Utazás jellege — befolyásolja a napi program és költség szintet."
-    },
-    {
-      "id": "travel.accommodation",
-      "area": "travel",
-      "title": "Utazástervező — accommodation",
-      "keywords": [
-        "travel",
-        "accommodation",
-        "accommodation",
-        "Szállás preferencia — hostel, apartman vagy hotel ársáv."
-      ],
-      "body": "Szállás preferencia — hostel, apartman vagy hotel ársáv."
-    },
-    {
-      "id": "travel.transportMode",
-      "area": "travel",
-      "title": "Utazástervező — transportMode",
-      "keywords": [
-        "travel",
-        "transportMode",
-        "transportMode",
-        "Közlekedés: autó (üzemanyag + útdíj + parkolás), repülő (realisztikus jegy), vonat/busz, vagy vegyes minimum."
-      ],
-      "body": "Közlekedés: autó (üzemanyag + útdíj + parkolás), repülő (realisztikus jegy), vonat/busz, vagy vegyes minimum."
-    },
-    {
-      "id": "travel.transportBooked",
-      "area": "travel",
-      "title": "Utazástervező — transportBooked",
-      "keywords": [
-        "travel",
-        "transportBooked",
-        "transportBooked",
-        "Ha a repülőjegy / vonatjegy / autó utazás már megvan, a közlekedési költség nem számít újra — csak a helyszíni kiadások."
-      ],
-      "body": "Ha a repülőjegy / vonatjegy / autó utazás már megvan, a közlekedési költség nem számít újra — csak a helyszíni kiadások."
-    },
-    {
-      "id": "travel.accommodationBooked",
-      "area": "travel",
-      "title": "Utazástervező — accommodationBooked",
-      "keywords": [
-        "travel",
-        "accommodationBooked",
-        "accommodationBooked",
-        "Ha a szállás már le van foglalva vagy megvan, a szállásköltség nem számít újra — csak étkezés, programok és egyéb kiadások."
-      ],
-      "body": "Ha a szállás már le van foglalva vagy megvan, a szállásköltség nem számít újra — csak étkezés, programok és egyéb kiadások."
-    },
-    {
-      "id": "travel.carConsumption",
-      "area": "travel",
-      "title": "Utazástervező — carConsumption",
-      "keywords": [
-        "travel",
-        "carConsumption",
-        "carConsumption",
-        "Autó fogyasztása liter/100 km — pl. 6.5 (kompakt) vagy 9 (SUV). Ez alapján számol az üzemanyagár."
-      ],
-      "body": "Autó fogyasztása liter/100 km — pl. 6.5 (kompakt) vagy 9 (SUV). Ez alapján számol az üzemanyagár."
-    },
-    {
-      "id": "travel.saveGoal",
-      "area": "travel",
-      "title": "Utazástervező — saveGoal",
-      "keywords": [
-        "travel",
-        "saveGoal",
-        "saveGoal",
-        "Megtakarítási célként menti a becsült összköltséget — megjelenik a Megtakarítások modulban és a költségvetésben."
-      ],
-      "body": "Megtakarítási célként menti a becsült összköltséget — megjelenik a Megtakarítások modulban és a költségvetésben."
-    },
-    {
-      "id": "travel.financialFit",
-      "area": "travel",
-      "title": "Utazástervező — financialFit",
-      "keywords": [
-        "travel",
-        "financialFit",
-        "financialFit",
-        "Összefoglaló: a Marad, a megtakarítás, a rendelkezésre álló összeg és a havi kapacitás alapján dönti el, befér-e az utazás."
-      ],
-      "body": "Összefoglaló: a Marad, a megtakarítás, a rendelkezésre álló összeg és a havi kapacitás alapján dönti el, befér-e az utazás."
-    },
-    {
-      "id": "travel.financialFitDisposable",
-      "area": "travel",
-      "title": "Utazástervező — financialFitDisposable",
-      "keywords": [
-        "travel",
-        "financialFitDisposable",
-        "financialFitDisposable",
-        "Az aktuális hónap szabad kerete a költségvetésben — ugyanaz, mint a „Marad” kártya. Pillanatkép az adott hónapra, nem havi átlag."
-      ],
-      "body": "Az aktuális hónap szabad kerete a költségvetésben — ugyanaz, mint a „Marad” kártya. Pillanatkép az adott hónapra, nem havi átlag."
-    },
-    {
-      "id": "travel.financialFitTravelSavings",
-      "area": "travel",
-      "title": "Utazástervező — financialFitTravelSavings",
-      "keywords": [
-        "travel",
-        "financialFitTravelSavings",
-        "financialFitTravelSavings",
-        "„Számít a felső összesítőbe” tételek forintra váltva (ugyanaz az árfolyam, mint a Megtakarítások oldalon). Kimarad: Államkincstár és a külön csoport (pl. vállalkozás). A lista a beleszámított és kimaradó tételeket mutatja."
-      ],
-      "body": "„Számít a felső összesítőbe” tételek forintra váltva (ugyanaz az árfolyam, mint a Megtakarítások oldalon). Kimarad: Államkincstár és a külön csoport (pl. vállalkozás). A lista a beleszámított és kimaradó tételeket mutatja."
-    },
-    {
-      "id": "travel.financialFitAvailable",
-      "area": "travel",
-      "title": "Utazástervező — financialFitAvailable",
-      "keywords": [
-        "travel",
-        "financialFitAvailable",
-        "financialFitAvailable",
-        "Marad + utazásra számítható megtakarítás. Ez áll rendelkezésre az utazás fedezetére most."
-      ],
-      "body": "Marad + utazásra számítható megtakarítás. Ez áll rendelkezésre az utazás fedezetére most."
-    },
-    {
-      "id": "travel.financialFitTripCost",
-      "area": "travel",
-      "title": "Utazástervező — financialFitTripCost",
-      "keywords": [
-        "travel",
-        "financialFitTripCost",
-        "financialFitTripCost",
-        "Az AI által becsült teljes utazási költség. Ha a rendelkezésre álló összeg nem fedezi, a hiányt havi félretétellel lehet pótolni az indulásig."
-      ],
-      "body": "Az AI által becsült teljes utazási költség. Ha a rendelkezésre álló összeg nem fedezi, a hiányt havi félretétellel lehet pótolni az indulásig."
-    },
-    {
-      "id": "travel.financialFitMonthlyCapacity",
-      "area": "travel",
-      "title": "Utazástervező — financialFitMonthlyCapacity",
-      "keywords": [
-        "travel",
-        "financialFitMonthlyCapacity",
-        "financialFitMonthlyCapacity",
-        "Az elmúlt 3 hónap átlagos többlete: bevétel − kifizetett kiadás. Megmutatja, mennyit tudsz havonta félretenni — nem ugyanaz, mint a Marad."
-      ],
-      "body": "Az elmúlt 3 hónap átlagos többlete: bevétel − kifizetett kiadás. Megmutatja, mennyit tudsz havonta félretenni — nem ugyanaz, mint a Marad."
-    },
-    {
-      "id": "travel.financialFitMonthlyRequired",
-      "area": "travel",
-      "title": "Utazástervező — financialFitMonthlyRequired",
-      "keywords": [
-        "travel",
-        "financialFitMonthlyRequired",
-        "financialFitMonthlyRequired",
-        "Ennyi Ft havi megtakarítás kellene a hiány pótlásához a megadott indulásig."
-      ],
-      "body": "Ennyi Ft havi megtakarítás kellene a hiány pótlásához a megadott indulásig."
-    },
-    {
-      "id": "travel.comparison",
-      "area": "travel",
-      "title": "Utazástervező — comparison",
-      "keywords": [
-        "travel",
-        "comparison",
-        "comparison",
-        "Minimum (padló), megadott keret, aktuális terv és komfort szint összehasonlítása."
-      ],
-      "body": "Minimum (padló), megadott keret, aktuális terv és komfort szint összehasonlítása."
-    },
-    {
-      "id": "travel.costAdjustments",
-      "area": "travel",
-      "title": "Utazástervező — costAdjustments",
-      "keywords": [
-        "travel",
-        "costAdjustments",
-        "costAdjustments",
-        "A tételeket kifizetettnek jelölheted (nem számít a hátralévőbe), kizárhatod (pl. nincs biztosítás), módosíthatod az összeget, vagy adhatsz hozzá újat. A „Befér az utazás?” a hátralévő költség alapján számol újra."
-      ],
-      "body": "A tételeket kifizetettnek jelölheted (nem számít a hátralévőbe), kizárhatod (pl. nincs biztosítás), módosíthatod az összeget, vagy adhatsz hozzá újat. A „Befér az utazás?” a hátralévő költség alapján számol újra."
-    },
-    {
-      "id": "travel.costSplit",
-      "area": "travel",
-      "title": "Utazástervező — costSplit",
-      "keywords": [
-        "travel",
-        "costSplit",
-        "costSplit",
-        "Megosztott tételnél a teljes összeg több fél között oszlik (pl. 2 = két házaspár felezi a szállást). A költségvetésbe és a „Belefér” számításba csak a mi részünk kerül."
-      ],
-      "body": "Megosztott tételnél a teljes összeg több fél között oszlik (pl. 2 = két házaspár felezi a szállást). A költségvetésbe és a „Belefér” számításba csak a mi részünk kerül."
     }
   ]
 }

@@ -45,7 +45,6 @@ final class PlatformModules
             'insurance' => 'Biztosítások',
             'rental' => 'Bérbeadás',
             'receivables' => 'Kintlévőség',
-            'travel_planner' => 'Utazástervező',
         ];
 
         $label = $labels[$moduleId] ?? $moduleId;

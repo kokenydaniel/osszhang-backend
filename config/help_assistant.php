@@ -20,7 +20,6 @@ return [
         'insurance' => '/insurance',
         'rental' => '/rental',
         'receivables' => '/receivables',
-        'travel_planner' => '/tools/travel',
     ],
 
     'module_labels' => [
@@ -34,7 +33,6 @@ return [
         'insurance' => 'Biztosítások',
         'rental' => 'Bérbeadás',
         'receivables' => 'Kintlévőség',
-        'travel_planner' => 'Utazástervező',
     ],
 
     'module_tiers' => [
@@ -48,7 +46,6 @@ return [
         'rental' => 'pro',
         'receivables' => 'pro',
         'business' => 'premium',
-        'travel_planner' => 'premium',
     ],
 
     'feature_labels' => [
@@ -192,16 +189,6 @@ return [
             'how_to' => ['Kintlévőség → Új tétel', 'Visszafizetések rögzítése'],
         ],
         [
-            'id' => 'travel_planner',
-            'module' => 'travel_planner',
-            'summary' => 'AI utazásköltség-tervező, belefér elemzés, PDF export, költségmegosztás. Premium.',
-            'how_to' => [
-                'Okos eszközök → Utazástervező.',
-                'Űrlap kitöltése (cél, napok, keret).',
-                'Költségek szerkesztése, PDF letöltés.',
-            ],
-        ],
-        [
             'id' => 'settings',
             'path' => '/settings',
             'summary' => 'Háztartás, tagok, modulok, kategóriák, előfizetés, integrációk.',
@@ -214,7 +201,7 @@ return [
         [
             'id' => 'subscription',
             'path' => '/pricing',
-            'summary' => 'Ingyenes: költségvetés + 1 közös kassza. Pro: megtakarítás, tartozás, rezsi, privát kassza. Premium: vállalkozás, AI, utazás, importok.',
+            'summary' => 'Ingyenes: költségvetés + 1 közös kassza. Pro: megtakarítás, tartozás, rezsi, privát kassza. Premium: vállalkozás, AI, importok.',
             'how_to' => ['/pricing vagy Beállítások → Előfizetés', 'Havi/éves Stripe fizetés'],
         ],
         [

@@ -2,7 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Support\AccessControl;
 use App\Support\HouseholdRole;
 use Closure;
 use Illuminate\Http\Request;
@@ -29,13 +28,6 @@ class EnsureHouseholdEditor
         // reader-role members may manage these without edit rights.
         if ($request->is('api/me', 'api/me/*', 'api/logout', 'api/push-notifications', 'api/push-notifications/*')) {
             return $next($request);
-        }
-
-        if ($request->is('api/tools/travel/plan', 'api/tools/travel/pdf') && $request->isMethod('POST')) {
-            $user = $request->user();
-            if ($user !== null && AccessControl::canAccessModule($user, 'travel_planner')) {
-                return $next($request);
-            }
         }
 
         $user = $request->user();

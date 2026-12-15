@@ -10,7 +10,6 @@ use App\Models\Transaction;
 use App\Models\UtilitySettlement;
 use App\Models\Wallet;
 use App\Services\BusinessOrderService;
-use App\Services\Finance\TravelEligibleSavingsCalculator;
 use App\Services\Finance\VatEstimationCalculator;
 use App\Services\MeterService;
 use App\Services\ReceivableService;
@@ -227,36 +226,6 @@ class FinanceFixesTest extends TestCase
         $this->assertSame(100000.0, (float) $result['net_total']);
         $this->assertSame(0.0, (float) $result['vat_amount']);
         $this->assertSame(60000.0, (float) $result['estimated_taxable_income']);
-    }
-
-    // 6. Travel: goal earmark is not added on top of account balance.
-    public function test_travel_eligible_does_not_double_count_goal(): void
-    {
-        $household = $this->makeHousehold(['savings_enabled' => true]);
-        $user = $this->makeUser($household);
-        $savings = app(SavingService::class);
-
-        $account = $savings->create($user, [
-            'institution' => 'Bankszámla',
-            'type' => Saving::TYPE_ACCOUNT,
-        ]);
-        $savings->addEntry($user, $account['id'], [
-            'amount' => 100000, 'reason' => 'Egyenleg', 'date' => now()->toDateString(),
-        ]);
-        $savings->create($user, [
-            'institution' => 'Nyaralás cél',
-            'type' => Saving::TYPE_GOAL,
-            'goal_amount' => 200000,
-            'current_amount' => 40000,
-            'target_date' => now()->addYear()->toDateString(),
-        ]);
-
-        $wallet = app(WalletProvisioningService::class)->ensureSharedWallet($household);
-        $result = app(TravelEligibleSavingsCalculator::class)->compute($user, $wallet, $household);
-
-        $this->assertSame(100000.0, (float) $result['total_huf']);
-        $this->assertSame(100000.0, (float) $result['count_in_savings_total_huf']);
-        $this->assertSame('goal_earmark', $result['excluded_items'][0]['reason'] ?? null);
     }
 
     // 8. Amount validation: negative/zero where a magnitude is required,

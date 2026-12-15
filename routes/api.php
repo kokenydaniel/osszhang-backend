@@ -11,7 +11,6 @@ use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AdminWebhookController;
 use App\Http\Controllers\Api\AIController;
 use App\Http\Controllers\Api\AIFinanceController;
-use App\Http\Controllers\Api\AiTravelController;
 use App\Http\Controllers\Api\AttachmentController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BankConnectionController;
@@ -335,14 +334,5 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
 
         Route::middleware(['platform.feature:enable_ai_cfo', 'throttle:ai-generate'])->post('/dashboard/ai-cfo', DashboardAiCfoController::class);
 
-        Route::middleware('platform.feature:enable_ai_travel_planner')->prefix('tools/travel')->group(function () {
-            Route::post('/plan', [AiTravelController::class, 'plan'])->middleware('throttle:ai-generate');
-            Route::post('/pdf', [AiTravelController::class, 'pdf'])->middleware('throttle:ai-generate');
-            Route::get('/plans', [AiTravelController::class, 'index']);
-            Route::get('/plans/{travelPlan}', [AiTravelController::class, 'show']);
-            Route::patch('/plans/{travelPlan}', [AiTravelController::class, 'update']);
-            Route::delete('/plans/{travelPlan}', [AiTravelController::class, 'destroy']);
-            Route::post('/plans/{travelPlan}/link-saving', [AiTravelController::class, 'linkSaving']);
-        });
     });
 });

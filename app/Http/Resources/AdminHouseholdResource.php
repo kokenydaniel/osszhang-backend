@@ -73,7 +73,6 @@ class AdminHouseholdResource extends JsonResource
                 'insurance' => (bool) $this->insurance_enabled,
                 'rental' => (bool) $this->rental_enabled,
                 'receivables' => (bool) $this->receivables_enabled,
-                'travel_planner' => (bool) $this->travel_planner_enabled,
                 'utility_split' => (bool) $this->utility_split_enabled,
             ],
             'integrations' => [
