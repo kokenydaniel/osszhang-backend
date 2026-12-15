@@ -26,6 +26,8 @@ class AuthController extends Controller
         return response()->json($payload);
     }
 
+    public function forgotPassword(Request $request) { $d=$request->validate(['email'=>'required|email|max:255']); return response()->json($this->authService->forgotPassword($d['email'])); }
+    public function resetPassword(Request $request) { $d=$request->validate(['email'=>'required|email|max:255','token'=>'required|string','password'=>'required|string|min:12|confirmed']); return response()->json($this->authService->resetPassword($d['email'],$d['token'],$d['password'])); }
     public function logout(Request $request)
     {
         $this->authService->logout($request->user());

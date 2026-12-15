@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\AdminFeedbackReportController;
 use App\Http\Controllers\Api\DebtController;
 use App\Http\Controllers\Api\HelpAssistantController;
 use App\Http\Controllers\Api\HouseholdController;
+use App\Http\Controllers\Api\HouseholdInvitationController;
 use App\Http\Controllers\Api\InsuranceController;
 use App\Http\Controllers\Api\InvestmentController;
 use App\Http\Controllers\Api\InvitationController;
@@ -51,6 +52,10 @@ Route::post('/passkeys/login/options', [PasskeyController::class, 'loginOptions'
 Route::post('/passkeys/login', [PasskeyController::class, 'login'])
     ->middleware('throttle:passkey-login');
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
+Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:register');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:register');
+Route::get('/invitations/{token}', [HouseholdInvitationController::class, 'show'])->middleware('throttle:register');
+Route::post('/invitations/{token}/accept', [HouseholdInvitationController::class, 'accept'])->middleware('throttle:register');
 
 Route::post('/cron/shopify-sync', [CronController::class, 'shopifySync'])
     ->middleware('cron.secret');
@@ -155,6 +160,9 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     Route::post('/household/members', [HouseholdController::class, 'addMember']);
     Route::put('/household/members/{member}', [HouseholdController::class, 'updateMember']);
     Route::delete('/household/members/{member}', [HouseholdController::class, 'deleteMember']);
+    Route::get('/household/invitations', [HouseholdInvitationController::class, 'index']);
+    Route::post('/household/invitations', [HouseholdInvitationController::class, 'store']);
+    Route::delete('/household/invitations/{id}', [HouseholdInvitationController::class, 'destroy'])->whereNumber('id');
 
     Route::apiResource('wallets', WalletController::class)->except(['show']);
     Route::put('/wallets/{wallet}/manual-balance', [WalletController::class, 'updateManualBalance']);
@@ -285,7 +293,6 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
         Route::apiResource('investments', InvestmentController::class);
     });
 
-    Route::apiResource('invitations', InvitationController::class);
 
     Route::middleware(['tier.feature:ai', 'platform.feature:enable_ai_utility_anomaly', 'throttle:ai'])
         ->get('/ai/v1/utilities/anomalies', [AIFinanceController::class, 'utilityAnomalies']);

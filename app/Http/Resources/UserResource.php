@@ -16,6 +16,7 @@ class UserResource extends JsonResource
             'first_name' => $this->first_name,
             'last_name' => $this->last_name,
             'username' => $this->username,
+            'email' => $this->email ?? null,
             'role' => $this->role === HouseholdRole::VIEWER ? HouseholdRole::READER : $this->role,
             'permissions' => $this->permissions ?? [],
             'must_change_password' => (bool) $this->must_change_password,

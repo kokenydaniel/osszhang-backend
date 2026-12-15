@@ -20,6 +20,8 @@ class User extends Authenticatable implements PasskeyUser
         'first_name',
         'last_name',
         'username',
+        'email',
+        'email_verified_at',
         'password',
         'must_change_password',
         'household_id',
@@ -44,7 +46,7 @@ class User extends Authenticatable implements PasskeyUser
     /** Account identifier shown under the display name in authenticator UIs. */
     public function getPasskeyUsername(): string
     {
-        return (string) $this->username;
+        return (string) ($this->email ?: $this->username);
     }
 
     public function household()
@@ -77,6 +79,7 @@ class User extends Authenticatable implements PasskeyUser
             'lifetime_admin' => 'boolean',
             'is_active' => 'boolean',
             'last_login_at' => 'datetime',
+            'email_verified_at' => 'datetime',
         ];
     }
 }
