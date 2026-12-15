@@ -144,7 +144,8 @@ class AiReceiptService
             $result = $this->client->chatJsonWithImage(
                 $this->prompt($household),
                 'data:'.$image['mime'].';base64,'.base64_encode($image['bytes']),
-                ['model' => $this->model(), 'temperature' => 0],
+                // No temperature: gpt-6-luna only supports the default.
+                ['model' => $this->model()],
             );
         } catch (\Throwable $e) {
             // The attempt counts (see class docblock); the stored photo
