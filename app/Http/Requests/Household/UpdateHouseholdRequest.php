@@ -55,7 +55,6 @@ class UpdateHouseholdRequest extends FormRequest
             'insurance_enabled' => 'sometimes|boolean',
             'rental_enabled' => 'sometimes|boolean',
             'receivables_enabled' => 'sometimes|boolean',
-            'travel_planner_enabled' => 'sometimes|boolean',
             'utility_split_enabled' => 'sometimes|boolean',
             'utility_split_partner_id' => 'sometimes|nullable|integer|exists:users,id',
             'business_settings' => 'sometimes|array',

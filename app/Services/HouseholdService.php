@@ -71,7 +71,7 @@ class HouseholdService
             // bank-connected wallet turns the override on.
             $this->bankSync->markManualEdit($sharedWallet->fresh());
         }
-        foreach (['budget', 'savings', 'debts', 'utilities', 'meters', 'business', 'pocket_money', 'insurance', 'rental', 'receivables', 'travel_planner'] as $module) {
+        foreach (['budget', 'savings', 'debts', 'utilities', 'meters', 'business', 'pocket_money', 'insurance', 'rental', 'receivables'] as $module) {
             $key = "{$module}_enabled";
             if ($request->has($key)) {
                 $data[$key] = $request->boolean($key);
@@ -207,10 +207,9 @@ class HouseholdService
             'insurance' => 'Biztosítások',
             'rental' => 'Bérbeadás',
             'receivables' => 'Kintlévőség',
-            'travel_planner' => 'Utazástervező',
         ];
 
-        foreach (['budget', 'savings', 'debts', 'utilities', 'meters', 'business', 'pocket_money', 'insurance', 'rental', 'receivables', 'travel_planner'] as $module) {
+        foreach (['budget', 'savings', 'debts', 'utilities', 'meters', 'business', 'pocket_money', 'insurance', 'rental', 'receivables'] as $module) {
             $key = "{$module}_enabled";
             if ($request->has($key) && $request->boolean($key) && ! $user->lifetime_admin && ! PlatformModules::isReleased($module)) {
                 $label = $moduleLabels[$module] ?? $module;

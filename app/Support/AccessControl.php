@@ -23,11 +23,11 @@ final class AccessControl
 
     public const STATUS_TRIALING = 'trialing';
 
-    public const MODULES = ['budget', 'savings', 'debts', 'utilities', 'meters', 'business', 'pocket_money', 'insurance', 'rental', 'receivables', 'travel_planner'];
+    public const MODULES = ['budget', 'savings', 'debts', 'utilities', 'meters', 'business', 'pocket_money', 'insurance', 'rental', 'receivables'];
 
     public const PRO_MODULES = ['savings', 'debts', 'utilities', 'meters', 'pocket_money', 'insurance', 'rental', 'receivables'];
 
-    public const PREMIUM_MODULES = ['business', 'travel_planner'];
+    public const PREMIUM_MODULES = ['business'];
 
     public const PRO_FEATURES = ['private_wallet', 'utility_split'];
 
@@ -154,10 +154,6 @@ final class AccessControl
 
     public static function moduleAccessDeniedMessage(string $moduleId): string
     {
-        if ($moduleId === 'travel_planner') {
-            return 'Az utazástervező modul csak Premium előfizetéssel érhető el.';
-        }
-
         if (in_array($moduleId, self::PREMIUM_MODULES, true)) {
             return 'A Vállalkozás modul csak Premium előfizetéssel érhető el.';
         }

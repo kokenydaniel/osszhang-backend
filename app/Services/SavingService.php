@@ -48,7 +48,6 @@ class SavingService
         $saving = new Saving([
             'household_id' => $household->id,
             'wallet_id' => $wallet->id,
-            'travel_plan_id' => isset($validated['travelPlanId']) ? (int) $validated['travelPlanId'] : null,
             'type' => $type,
             'count_in_savings' => $validated['count_in_savings'] ?? true,
             'tax_advantage_type' => in_array($validated['tax_advantage_type'] ?? null, Saving::TAX_ADVANTAGE_TYPES, true)

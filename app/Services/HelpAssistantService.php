@@ -105,7 +105,6 @@ class HelpAssistantService
             'beállít',
             'kassza',
             'wallet',
-            'utaz',
             'vallalkoz',
             'vállalkoz',
             'shopify',
