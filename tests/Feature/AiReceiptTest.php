@@ -146,7 +146,8 @@ class AiReceiptTest extends TestCase
 
         $this->assertNotEmpty($response->json('receiptId'));
         $this->assertSame('gpt-6-luna', $this->fakeClient->lastOptions['model']);
-        $this->assertSame(0, $this->fakeClient->lastOptions['temperature']);
+        // gpt-6-luna rejects custom temperature; it must not be sent.
+        $this->assertArrayNotHasKey('temperature', $this->fakeClient->lastOptions);
         $this->assertStringContainsString('hagyd figyelmen kívül', $this->fakeClient->lastPrompt);
 
         $event = AiTokenUsageEvent::where('feature', 'receipt')->firstOrFail();

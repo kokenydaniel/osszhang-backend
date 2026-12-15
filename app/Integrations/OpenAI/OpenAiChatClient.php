@@ -10,11 +10,7 @@ class OpenAiChatClient
     public function chat(array $messages, array $options = []): array
     {
         $model = (string) ($options['model'] ?? $this->defaultModel());
-        $result = OpenAI::chat()->create(array_merge([
-            'model' => $model,
-            'messages' => $messages,
-            'temperature' => $this->defaultTemperature(),
-        ], $options));
+        $result = OpenAI::chat()->create($this->payload($model, $messages, $options));
 
         return [
             'content' => (string) ($result->choices[0]->message->content ?? ''),
@@ -26,12 +22,9 @@ class OpenAiChatClient
     public function chatJson(array $messages, array $options = []): array
     {
         $model = (string) ($options['model'] ?? $this->defaultModel());
-        $result = OpenAI::chat()->create(array_merge([
-            'model' => $model,
-            'messages' => $messages,
-            'temperature' => $this->defaultTemperature(),
+        $result = OpenAI::chat()->create($this->payload($model, $messages, $options, [
             'response_format' => ['type' => 'json_object'],
-        ], $options));
+        ]));
 
         $content = (string) ($result->choices[0]->message->content ?? '');
 
@@ -58,6 +51,33 @@ class OpenAiChatClient
                 ],
             ],
         ], $options);
+    }
+
+    /**
+     * Newer reasoning-style models (gpt-5*, gpt-6*, o*) reject any
+     * temperature other than the default (1) with a 400 error, e.g.
+     * "Unsupported value: 'temperature' does not support 0 with this
+     * model." Omit the parameter for them instead of sending a value
+     * the API will refuse.
+     */
+    public static function supportsCustomTemperature(string $model): bool
+    {
+        return preg_match('/^(gpt-[56]|o[1-9])/', strtolower(trim($model))) !== 1;
+    }
+
+    private function payload(string $model, array $messages, array $options, array $extra = []): array
+    {
+        $payload = array_merge([
+            'model' => $model,
+            'messages' => $messages,
+            'temperature' => $this->defaultTemperature(),
+        ], $extra, $options);
+
+        if (! self::supportsCustomTemperature($model)) {
+            unset($payload['temperature']);
+        }
+
+        return $payload;
     }
 
     private function defaultModel(): string
