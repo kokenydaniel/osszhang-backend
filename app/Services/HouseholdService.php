@@ -12,6 +12,7 @@ use App\Models\Household;
 use App\Models\User;
 use App\Services\Bank\BankSyncService;
 use App\Support\AccessControl;
+use App\Support\HouseholdRole;
 use App\Support\IntegrationUrlGuard;
 use App\Support\PlatformModules;
 use App\Support\BudgetSettings;
@@ -29,6 +30,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class HouseholdService
@@ -286,7 +288,36 @@ class HouseholdService
         }
 
         $previousRole = $member->role;
-        $member->update($request->only(['role', 'permissions']));
+        $household = $actor->household;
+        $data = $request->only(['role', 'permissions']);
+        $newRole = $data['role'] ?? $previousRole;
+
+        if ($newRole === HouseholdRole::PARTIAL) {
+            // A partial member only ever sees the shared utilities, and
+            // becoming partial makes them the utility-split partner.
+            $this->assertUtilitySplitPartnerSlot($household, $member);
+            $data['permissions'] = ['utilities'];
+        }
+
+        DB::transaction(function () use ($member, $household, $data, $previousRole, $newRole) {
+            $member->update($data);
+
+            if ($newRole === HouseholdRole::PARTIAL) {
+                $household->update([
+                    'utility_split_partner_id' => $member->id,
+                    'utility_split_enabled' => true,
+                ]);
+            } elseif ($previousRole === HouseholdRole::PARTIAL
+                && (int) $household->utility_split_partner_id === (int) $member->id) {
+                // No longer the partial partner: clear the partner and
+                // turn the split off (settlement history stays). Without
+                // a partner an enabled split would halve every bill.
+                $household->update([
+                    'utility_split_partner_id' => null,
+                    'utility_split_enabled' => false,
+                ]);
+            }
+        });
 
         if ($member->role !== $previousRole) {
             $this->audit->record(
@@ -312,18 +343,61 @@ class HouseholdService
             throw new AuthorizationException('Nincs jogosultságod.');
         }
 
-        $member = User::create([
-            'first_name' => $request->first_name,
-            'last_name' => $request->last_name,
-            'username' => $request->username,
-            'password' => Hash::make($request->password),
-            'must_change_password' => true,
-            'household_id' => $actor->household_id,
-            'role' => $request->role,
-            'permissions' => $request->permissions,
-        ]);
+        $household = $actor->household;
+        $isPartial = $request->role === HouseholdRole::PARTIAL;
+        if ($isPartial) {
+            $this->assertUtilitySplitPartnerSlot($household, null);
+        }
+
+        $member = DB::transaction(function () use ($actor, $household, $request, $isPartial) {
+            $member = User::create([
+                'first_name' => $request->first_name,
+                'last_name' => $request->last_name,
+                'username' => $request->username,
+                'password' => Hash::make($request->password),
+                'must_change_password' => true,
+                'household_id' => $actor->household_id,
+                'role' => $request->role,
+                // A partial member only ever sees the shared utilities,
+                // whatever permissions the client sent.
+                'permissions' => $isPartial ? ['utilities'] : $request->permissions,
+            ]);
+
+            if ($isPartial) {
+                $household->update([
+                    'utility_split_partner_id' => $member->id,
+                    'utility_split_enabled' => true,
+                ]);
+            }
+
+            return $member;
+        });
 
         return (new UserResource($member))->resolve();
+    }
+
+    /**
+     * Only one partial member can be the utility-split partner. If a
+     * different partial member already holds that spot, reject the role
+     * change instead of silently stealing it; a partner who is not
+     * partial is simply replaced by the new partial member.
+     */
+    private function assertUtilitySplitPartnerSlot(Household $household, ?User $candidate): void
+    {
+        $partnerId = $household->utility_split_partner_id;
+        if ($partnerId === null || ($candidate !== null && (int) $partnerId === (int) $candidate->id)) {
+            return;
+        }
+
+        $partner = User::query()
+            ->where('household_id', $household->id)
+            ->find($partnerId);
+
+        if ($partner !== null && $partner->role === HouseholdRole::PARTIAL) {
+            throw ValidationException::withMessages([
+                'role' => 'Csak egy részleges tag lehet a rezsi elszámolás partnere, és ez a hely már foglalt.',
+            ]);
+        }
     }
 
     public function deleteMember(User $actor, User $member): array

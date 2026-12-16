@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\AuditLogService;
 use App\Services\SharingService;
+use App\Support\HouseholdRole;
 use Illuminate\Http\Request;
 
 class SharingController extends Controller
@@ -54,8 +55,22 @@ class SharingController extends Controller
 
     public function settlements(Request $request)
     {
+        $user = $request->user();
+        $household = $user->household;
+
+        if ($user->role === HouseholdRole::PARTIAL) {
+            // A partial member only sees the utility-split part — never
+            // the household's sharing balances or settlement history.
+            return response()->json([
+                'balances' => [],
+                'history' => [],
+                'sharing' => SharingService::defaults(),
+                'utility_split' => $this->sharing->utilitySplitPayload($household),
+            ]);
+        }
+
         return response()->json(
-            $this->sharing->settlementsPayload($request->user()->household),
+            $this->sharing->settlementsPayload($household),
         );
     }
 

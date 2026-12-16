@@ -15,7 +15,10 @@ class EnsureHouseholdEditor
         $partialUser = $request->user();
         if ($partialUser !== null && $partialUser->role === HouseholdRole::PARTIAL) {
             $allowed = $request->is('api/me', 'api/me/*', 'api/logout', 'api/push-notifications', 'api/push-notifications/*')
-                || ($request->isMethod('GET') && $request->is('api/household', 'api/utilities', 'api/utilities/*'));
+                // GET /settlements is allowed: the controller limits a
+                // partial member to the utility-split part only. POST
+                // stays forbidden.
+                || ($request->isMethod('GET') && $request->is('api/household', 'api/utilities', 'api/utilities/*', 'api/settlements'));
             if (! $allowed) {
                 return response()->json(['message' => 'Részleges résztvevőként csak a közös rezsit láthatod.'], 403);
             }

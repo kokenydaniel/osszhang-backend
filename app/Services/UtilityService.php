@@ -9,6 +9,7 @@ use App\Models\Utility;
 use App\Models\UtilitySettlement;
 use App\Support\AccessControl;
 use App\Support\MonthDates;
+use App\Support\UtilitySplit;
 use Illuminate\Support\Facades\DB;
 
 class UtilityService
@@ -87,8 +88,9 @@ class UtilityService
         $this->crypto->persistUtility($u, $household, [
             'type' => $validated['type'],
             'total' => (float) $validated['total'],
-            'paid_by' => $validated['paidBy'] ?? null,
-            'split_rule' => $validated['splitRule'] ?? 'shared',
+            // Legacy input values are accepted but stored generically.
+            'paid_by' => UtilitySplit::normalizePaidBy($validated['paidBy'] ?? null),
+            'split_rule' => UtilitySplit::normalizeSplitRule($validated['splitRule'] ?? null),
         ]);
         $u->save();
 
@@ -115,10 +117,14 @@ class UtilityService
             $sensitive['total'] = (float) $input['total'];
         }
         if (array_key_exists('splitRule', $input)) {
-            $sensitive['split_rule'] = $input['splitRule'];
+            $sensitive['split_rule'] = UtilitySplit::normalizeSplitRule(
+                $input['splitRule'] !== null ? (string) $input['splitRule'] : null,
+            );
         }
         if (array_key_exists('paidBy', $input)) {
-            $sensitive['paid_by'] = $input['paidBy'];
+            $sensitive['paid_by'] = UtilitySplit::normalizePaidBy(
+                $input['paidBy'] !== null ? (string) $input['paidBy'] : null,
+            );
         }
         if (array_key_exists('dueDate', $input)) {
             $u->due_date = $input['dueDate'];
@@ -334,7 +340,10 @@ class UtilityService
                 'type' => $source['type'],
                 'total' => (float) ($source['total'] ?? 0),
                 'paid_by' => null,
-                'split_rule' => $source['split_rule'] ?? 'shared',
+                // Cloning a legacy bill writes the generic split rule.
+                'split_rule' => UtilitySplit::normalizeSplitRule(
+                    isset($source['split_rule']) ? (string) $source['split_rule'] : null,
+                ),
             ]);
             $u->save();
             $created++;

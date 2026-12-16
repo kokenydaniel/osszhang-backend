@@ -13,6 +13,7 @@ use App\Models\Utility;
 use App\Models\Wallet;
 use App\Support\AiUsageContext;
 use App\Support\MeterMonthlyConsumption;
+use App\Support\UtilitySplit;
 use App\Services\Finance\PaymentPriorityCalculator;
 use App\Services\Finance\VatEstimationCalculator;
 use Carbon\Carbon;
@@ -800,9 +801,13 @@ class AIFinanceService
     {
         $s = $this->crypto->utilityResolved($utility, $household);
         $total = (float) ($s['total'] ?? 0);
-        $rule = $s['split_rule'] ?? 'shared';
+        $rule = UtilitySplit::normalizeSplitRule(
+            isset($s['split_rule']) ? (string) $s['split_rule'] : null,
+        );
 
-        return $rule === 'shared' ? $total / 2 : ($rule === 'dani-private' ? $total : 0);
+        return $rule === UtilitySplit::RULE_SHARED
+            ? $total / 2
+            : ($rule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE ? $total : 0);
     }
 
     private function resolveWallet(User $user, ?int $walletId): Wallet

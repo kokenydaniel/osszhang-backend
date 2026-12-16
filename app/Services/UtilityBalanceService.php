@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Household;
 use App\Models\User;
 use App\Models\Utility;
+use App\Support\UtilitySplit;
 use Illuminate\Support\Collection;
 
 class UtilityBalanceService
@@ -37,15 +38,21 @@ class UtilityBalanceService
 
             $s = $crypto->utilityResolved($bill, $household);
             $total = (float) ($s['total'] ?? 0);
-            $paidBy = $s['paid_by'] ?? null;
-            $splitRule = (string) ($s['split_rule'] ?? 'shared');
+            // Resolved values are already generic; normalize again so
+            // legacy stored values can never slip through.
+            $paidBy = UtilitySplit::normalizePaidBy(
+                isset($s['paid_by']) ? (string) $s['paid_by'] : null,
+            );
+            $splitRule = UtilitySplit::normalizeSplitRule(
+                isset($s['split_rule']) ? (string) $s['split_rule'] : null,
+            );
 
             if ($paidBy === null) {
                 continue;
             }
 
-            $householdPaid = $paidBy === 'Mi';
-            $partnerPaid = $paidBy === 'Ildi';
+            $householdPaid = $paidBy === UtilitySplit::PAID_BY_HOUSEHOLD;
+            $partnerPaid = $paidBy === UtilitySplit::PAID_BY_PARTNER;
 
             if ($householdPaid) {
                 $householdPaidTotal += $total;
@@ -54,18 +61,18 @@ class UtilityBalanceService
                 $partnerPaidTotal += $total;
             }
 
-            if ($splitRule === 'shared') {
+            if ($splitRule === UtilitySplit::RULE_SHARED) {
                 if ($householdPaid) {
                     $householdReceivable += $total / 2;
                 }
                 if ($partnerPaid) {
                     $householdPayable += $total / 2;
                 }
-            } elseif ($splitRule === 'dani-private') {
+            } elseif ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE) {
                 if ($partnerPaid) {
                     $householdPayable += $total;
                 }
-            } elseif ($splitRule === 'ildi-private') {
+            } elseif ($splitRule === UtilitySplit::RULE_PARTNER_PRIVATE) {
                 if ($householdPaid) {
                     $householdReceivable += $total;
                 }
@@ -77,6 +84,25 @@ class UtilityBalanceService
             'household_payable' => round($householdPayable, 2),
             'household_paid_total' => round($householdPaidTotal, 2),
             'partner_paid_total' => round($partnerPaidTotal, 2),
+        ];
+    }
+
+    /**
+     * Viewer-independent totals from the household side, for dashboard /
+     * settlement summaries: partner_owes is what the partner owes the
+     * household, household_owes the reverse, and net_amount is
+     * partner_owes - household_owes (positive: partner owes household).
+     *
+     * @return array{partner_owes: float, household_owes: float, net_amount: float}
+     */
+    public function householdSideTotals(Collection $bills, Household $household, EncryptedRecordService $crypto): array
+    {
+        $ledger = $this->absoluteLedger($bills, true, $household, $crypto);
+
+        return [
+            'partner_owes' => $ledger['household_receivable'],
+            'household_owes' => $ledger['household_payable'],
+            'net_amount' => round($ledger['household_receivable'] - $ledger['household_payable'], 2),
         ];
     }
 

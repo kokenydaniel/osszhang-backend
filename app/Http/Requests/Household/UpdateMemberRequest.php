@@ -24,7 +24,7 @@ class UpdateMemberRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'role' => 'sometimes|string|in:admin,editor,reader',
+            'role' => 'sometimes|string|in:admin,editor,reader,partial',
             'permissions' => 'sometimes|array',
             'permissions.*' => ['string', Rule::in(AccessControl::MODULES)],
         ];
