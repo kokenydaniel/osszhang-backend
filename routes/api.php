@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\DebtController;
 use App\Http\Controllers\Api\HelpAssistantController;
 use App\Http\Controllers\Api\HouseholdController;
 use App\Http\Controllers\Api\HouseholdInvitationController;
+use App\Http\Controllers\Api\InflationController;
 use App\Http\Controllers\Api\InsuranceController;
 use App\Http\Controllers\Api\InvestmentController;
 use App\Http\Controllers\Api\InvitationController;
@@ -312,6 +313,8 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     });
 
     Route::middleware('tier.module:savings')->group(function () {
+        // Before the resource so "inflation" is not captured as a saving id.
+        Route::get('/savings/inflation', [InflationController::class, 'latest']);
         Route::apiResource('savings', SavingController::class);
         Route::post('/savings/{saving}/entries', [SavingController::class, 'addEntry']);
         Route::put('/savings/{saving}/entries/{entry}', [SavingController::class, 'updateEntry']);
