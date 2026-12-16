@@ -59,6 +59,7 @@ class DebtRecordFormatter extends AbstractEncryptedRecordFormatter
             'budgetStartMonth' => isset($s['budget_start_month']) ? (int) $s['budget_start_month'] : null,
             'paidInstallmentMonths' => $this->formatPaidInstallmentMonths($s),
             'installmentPayments' => $this->formatInstallmentPayments($d, $s),
+            'dismissedDuplicateWarnings' => $this->formatDismissedDuplicateWarnings($s),
             'attachmentCount' => (int) ($d->attachments_count ?? $d->attachments()->count()),
         ];
     }
@@ -82,6 +83,20 @@ class DebtRecordFormatter extends AbstractEncryptedRecordFormatter
         sort($months);
 
         return $months;
+    }
+
+    /** Warning keys the user confirmed are not duplicates; data stays untouched. */
+    private function formatDismissedDuplicateWarnings(array $s): array
+    {
+        $keys = $s['dismissed_duplicate_warnings'] ?? [];
+        if (! is_array($keys)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            $keys,
+            fn ($key) => is_string($key) && $key !== '' && strlen($key) <= 255,
+        )));
     }
 
     private function formatInstallmentPayments(Debt $d, array $s): array

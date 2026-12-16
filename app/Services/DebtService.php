@@ -268,6 +268,36 @@ class DebtService
     }
 
     /**
+     * Persist that a suspected-duplicate warning was reviewed and the
+     * underlying records are correct. This only hides that exact warning;
+     * payments, budget items and amounts are never changed here.
+     */
+    public function dismissDuplicateWarning(User $user, int|string $id, string $key): array
+    {
+        $household = $this->requireHousehold($user);
+        HouseholdRole::ensureCanEdit($user);
+
+        return DB::transaction(function () use ($user, $household, $id, $key) {
+            $d = $this->findAccessibleDebtForUpdate($user, $id);
+            $sensitive = $this->crypto->debtResolved($d, $household);
+            $keys = $sensitive['dismissed_duplicate_warnings'] ?? [];
+            $keys = is_array($keys)
+                ? array_values(array_unique(array_filter($keys, fn ($item) => is_string($item) && $item !== '')))
+                : [];
+            if (! in_array($key, $keys, true)) {
+                $keys[] = $key;
+            }
+            // Bound the encrypted payload while keeping the newest decisions.
+            $sensitive['dismissed_duplicate_warnings'] = array_slice($keys, -500);
+
+            $this->crypto->persistDebt($d, $household, $sensitive);
+            $d->save();
+
+            return $this->crypto->formatDebt($d, $household);
+        });
+    }
+
+    /**
      * Atomic read-modify-write of a debt's payment list: the debt row is
      * locked for the transaction so two concurrent recordings cannot both
      * pass the duplicate check. Legacy rows are normalised (stable id,

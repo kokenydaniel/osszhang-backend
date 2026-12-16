@@ -405,6 +405,35 @@ class DebtPaymentsTest extends TestCase
         $this->assertSame(0.0, (float) $reopened['paidAmount']);
     }
 
+    public function test_dismissed_duplicate_warning_persists_without_changing_payments(): void
+    {
+        $this->actingUser();
+        $debt = $this->createDebt([
+            'paidAmount' => 100000,
+            'installmentPayments' => [
+                ['period' => '2026-12', 'paidAt' => '2026-12-03', 'amount' => 50000, 'source' => 'budget', 'note' => null],
+                ['period' => '2026-12', 'paidAt' => '2026-12-04', 'amount' => 50000, 'source' => 'debt_pay', 'note' => null],
+            ],
+        ]);
+        $key = 'installment-period:2026-12:'.implode(':', array_column($debt['installmentPayments'], 'id'));
+
+        $dismissed = $this->postJson("/api/debts/{$debt['id']}/duplicate-warnings/dismiss", [
+            'key' => $key,
+        ])->assertOk()->json();
+        $this->assertSame([$key], $dismissed['dismissedDuplicateWarnings']);
+        $this->assertCount(2, $dismissed['installmentPayments']);
+        $this->assertSame(100000.0, (float) $dismissed['paidAmount']);
+
+        // Idempotent, and still there on a fresh list read.
+        $this->postJson("/api/debts/{$debt['id']}/duplicate-warnings/dismiss", ['key' => $key])
+            ->assertOk()->assertJsonPath('dismissedDuplicateWarnings', [$key]);
+        $listed = $this->getJson('/api/debts')->assertOk()->json()[0];
+        $this->assertSame([$key], $listed['dismissedDuplicateWarnings']);
+
+        $this->postJson("/api/debts/{$debt['id']}/duplicate-warnings/dismiss", ['key' => 'anything'])
+            ->assertUnprocessable();
+    }
+
     public function test_other_household_cannot_touch_payments(): void
     {
         $this->actingUser();

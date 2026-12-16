@@ -111,6 +111,17 @@ class DebtController extends Controller
         );
     }
 
+    public function dismissDuplicateWarning(Request $request, $id)
+    {
+        $v = $request->validate([
+            'key' => ['required', 'string', 'max:255', 'regex:/^(budget-transaction|installment-period):[A-Za-z0-9:_\-]+$/'],
+        ]);
+
+        return response()->json(
+            $this->debtService->dismissDuplicateWarning($request->user(), $id, $v['key']),
+        );
+    }
+
     private function budgetSyncRules(): array
     {
         return [
