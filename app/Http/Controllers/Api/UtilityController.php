@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Utility\SettleMonthRequest;
 use App\Http\Requests\Utility\StoreUtilityRequest;
 use App\Services\UtilityService;
+use App\Support\UtilitySplit;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class UtilityController extends Controller
 {
@@ -33,6 +35,13 @@ class UtilityController extends Controller
 
     public function update(Request $request, $id)
     {
+        // Generic values, plus legacy ones for older clients; the
+        // service normalizes whatever arrives to the generic form.
+        $request->validate([
+            'splitRule' => ['sometimes', 'nullable', Rule::in(UtilitySplit::acceptedSplitRuleValues())],
+            'paidBy' => ['sometimes', 'nullable', Rule::in(UtilitySplit::acceptedPaidByValues())],
+        ]);
+
         $input = collect(['type', 'total', 'splitRule', 'paidBy', 'dueDate', 'paidDate'])
             ->filter(fn ($key) => $request->has($key))
             ->mapWithKeys(fn ($key) => [$key => $request->input($key)])

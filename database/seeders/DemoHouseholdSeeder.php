@@ -127,7 +127,7 @@ class DemoHouseholdSeeder extends Seeder
                 ['type' => 'Áram', 'total' => 18_000, 'due_day' => 15, 'split_rule' => 'shared'],
                 ['type' => 'Gáz', 'total' => 22_000, 'due_day' => 10, 'split_rule' => 'shared'],
                 ['type' => 'Víz', 'total' => 9_000, 'due_day' => 20, 'split_rule' => 'shared'],
-                ['type' => 'Internet', 'total' => 8_990, 'due_day' => 5, 'split_rule' => 'dani-private'],
+                ['type' => 'Internet', 'total' => 8_990, 'due_day' => 5, 'split_rule' => 'household-private'],
             ],
         ]);
     }
@@ -184,11 +184,11 @@ class DemoHouseholdSeeder extends Seeder
         $lastMonth = $now->copy()->subMonth()->startOfMonth();
 
         $bills = [
-            ['type' => 'Áram', 'total' => 18_420, 'dueDate' => $thisMonth->copy()->day(15), 'paidDate' => $thisMonth->copy()->day(14), 'paidBy' => 'Mi', 'splitRule' => 'shared'],
+            ['type' => 'Áram', 'total' => 18_420, 'dueDate' => $thisMonth->copy()->day(15), 'paidDate' => $thisMonth->copy()->day(14), 'paidBy' => 'household', 'splitRule' => 'shared'],
             ['type' => 'Gáz', 'total' => 22_150, 'dueDate' => $thisMonth->copy()->day(10), 'paidDate' => null, 'paidBy' => null, 'splitRule' => 'shared'],
             ['type' => 'Víz', 'total' => 8_760, 'dueDate' => $thisMonth->copy()->day(20), 'paidDate' => null, 'paidBy' => null, 'splitRule' => 'shared'],
-            ['type' => 'Internet', 'total' => 8_990, 'dueDate' => $thisMonth->copy()->day(5), 'paidDate' => $thisMonth->copy()->day(5), 'paidBy' => 'Mi', 'splitRule' => 'dani-private'],
-            ['type' => 'Közös kazán', 'total' => 31_200, 'dueDate' => $lastMonth->copy()->day(12), 'paidDate' => $lastMonth->copy()->day(11), 'paidBy' => 'Ildi', 'splitRule' => 'shared'],
+            ['type' => 'Internet', 'total' => 8_990, 'dueDate' => $thisMonth->copy()->day(5), 'paidDate' => $thisMonth->copy()->day(5), 'paidBy' => 'household', 'splitRule' => 'household-private'],
+            ['type' => 'Közös kazán', 'total' => 31_200, 'dueDate' => $lastMonth->copy()->day(12), 'paidDate' => $lastMonth->copy()->day(11), 'paidBy' => 'partner', 'splitRule' => 'shared'],
         ];
 
         foreach ($bills as $bill) {

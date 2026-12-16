@@ -6,6 +6,8 @@ use App\Models\Household;
 use App\Models\HouseholdSettlement;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\Utility;
+use App\Models\UtilitySettlement;
 use App\Models\Wallet;
 use App\Support\HouseholdRole;
 use Illuminate\Support\Collection;
@@ -28,6 +30,11 @@ class SharingService
     public const MODES = [self::MODE_FULLY_SHARED, 'separate', 'partial'];
 
     public const RULES = ['equal', 'income', 'fixed', 'own'];
+
+    public function __construct(
+        private readonly UtilityBalanceService $utilityBalance,
+        private readonly EncryptedRecordService $crypto,
+    ) {}
 
     public static function defaults(): array
     {
@@ -321,7 +328,77 @@ class SharingService
             'balances' => $this->balances($household),
             'history' => $history,
             'sharing' => $this->resolve($household),
+            'utility_split' => $this->utilitySplitPayload($household),
         ];
+    }
+
+    /**
+     * Open utility-split months for the dashboard, viewer-independent
+     * (always from the household side): a positive net_amount means the
+     * partner owes the household, negative means the household owes the
+     * partner. Months with a recorded UtilitySettlement are closed and
+     * excluded; months where nothing is owed yet are not listed.
+     *
+     * @return array{enabled: bool, partner: ?array{id: int, name: string},
+     *               open_months: array<int, array{year: int, month: int,
+     *               net_amount: float, partner_owes: float, household_owes: float}>,
+     *               total_net_amount: float}
+     */
+    public function utilitySplitPayload(Household $household): array
+    {
+        $partner = $household->utility_split_partner_id !== null
+            ? User::query()->where('household_id', $household->id)->find($household->utility_split_partner_id)
+            : null;
+
+        $payload = [
+            'enabled' => (bool) $household->utility_split_enabled,
+            'partner' => $partner !== null
+                ? ['id' => (int) $partner->id, 'name' => $this->displayName($partner)]
+                : null,
+            'open_months' => [],
+            'total_net_amount' => 0.0,
+        ];
+
+        if (! $payload['enabled'] || $partner === null) {
+            return $payload;
+        }
+
+        $settledMonths = UtilitySettlement::query()
+            ->where('household_id', $household->id)
+            ->get()
+            ->mapWithKeys(fn (UtilitySettlement $s) => [sprintf('%04d-%02d', $s->year, $s->month) => true])
+            ->all();
+
+        $billsByMonth = Utility::query()
+            ->where('household_id', $household->id)
+            ->orderBy('due_date')
+            ->get()
+            ->groupBy(fn (Utility $bill) => substr((string) $bill->due_date, 0, 7));
+
+        $totalNet = 0.0;
+        foreach ($billsByMonth as $monthKey => $bills) {
+            if (isset($settledMonths[$monthKey]) || ! preg_match('/^(\d{4})-(\d{2})$/', (string) $monthKey, $m)) {
+                continue;
+            }
+
+            $totals = $this->utilityBalance->householdSideTotals($bills, $household, $this->crypto);
+            if ($totals['partner_owes'] == 0.0 && $totals['household_owes'] == 0.0) {
+                continue;
+            }
+
+            $payload['open_months'][] = [
+                'year' => (int) $m[1],
+                'month' => (int) $m[2],
+                'net_amount' => $totals['net_amount'],
+                'partner_owes' => $totals['partner_owes'],
+                'household_owes' => $totals['household_owes'],
+            ];
+            $totalNet += $totals['net_amount'];
+        }
+
+        $payload['total_net_amount'] = round($totalNet, 2);
+
+        return $payload;
     }
 
     /** Record a settlement payment (not a transaction). */

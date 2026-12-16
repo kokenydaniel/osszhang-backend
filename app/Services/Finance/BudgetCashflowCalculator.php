@@ -12,6 +12,7 @@ use App\Services\SavingService;
 use App\Services\TransactionSensitiveData;
 use App\Services\UtilityBalanceService;
 use App\Services\WalletProvisioningService;
+use App\Support\UtilitySplit;
 use Carbon\Carbon;
 
 class BudgetCashflowCalculator
@@ -173,7 +174,9 @@ class BudgetCashflowCalculator
     {
         $resolved = $this->crypto->utilityResolved($utility, $household);
         $total = (float) ($resolved['total'] ?? 0);
-        $splitRule = (string) ($resolved['split_rule'] ?? 'shared');
+        $splitRule = UtilitySplit::normalizeSplitRule(
+            isset($resolved['split_rule']) ? (string) $resolved['split_rule'] : null,
+        );
 
         if (! $household->utility_split_enabled) {
             return $total;
@@ -182,13 +185,13 @@ class BudgetCashflowCalculator
         $onHouseholdSide = $household->utility_split_partner_id === null
             || (int) $user->id !== (int) $household->utility_split_partner_id;
 
-        if ($splitRule === 'shared') {
+        if ($splitRule === UtilitySplit::RULE_SHARED) {
             return $total / 2;
         }
-        if ($splitRule === 'dani-private') {
+        if ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE) {
             return $onHouseholdSide ? $total : 0.0;
         }
-        if ($splitRule === 'ildi-private') {
+        if ($splitRule === UtilitySplit::RULE_PARTNER_PRIVATE) {
             return $onHouseholdSide ? 0.0 : $total;
         }
 

@@ -3,8 +3,10 @@
 namespace App\Http\Requests\Household;
 
 use App\Support\IntegrationUrlGuard;
+use App\Support\UtilitySplit;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateHouseholdRequest extends FormRequest
 {
@@ -82,7 +84,10 @@ class UpdateHouseholdRequest extends FormRequest
             'utility_templates.*.type' => 'required|string|max:100',
             'utility_templates.*.total' => 'sometimes|numeric|min:0',
             'utility_templates.*.due_day' => 'sometimes|integer|min:1|max:28',
-            'utility_templates.*.split_rule' => 'sometimes|in:shared,dani-private,ildi-private',
+            // Generic split rules, plus legacy ones for older clients;
+            // UtilityTemplates::resolve normalizes to the generic form.
+            'utility_templates.*.split_rule' => ['sometimes', Rule::in(UtilitySplit::acceptedSplitRuleValues())],
+            'utility_templates.*.splitRule' => ['sometimes', Rule::in(UtilitySplit::acceptedSplitRuleValues())],
             'savings_settings' => 'sometimes|array',
             'savings_settings.owners' => 'sometimes|array',
             'savings_settings.owners.*' => 'string|max:100',

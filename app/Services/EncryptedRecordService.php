@@ -18,6 +18,7 @@ use App\Services\Formatters\InvestmentRecordFormatter;
 use App\Services\Formatters\MeterRecordFormatter;
 use App\Services\Formatters\SavingRecordFormatter;
 use App\Services\Formatters\UtilityRecordFormatter;
+use App\Support\UtilityTemplates;
 use Illuminate\Support\Facades\Log;
 
 class EncryptedRecordService
@@ -67,7 +68,15 @@ class EncryptedRecordService
             'utility_templates' => $household->resolvedUtilityTemplates(),
         ];
 
-        return $this->resolve($household, $household->sensitive_encrypted ?? null, $legacy);
+        $sensitive = $this->resolve($household, $household->sensitive_encrypted ?? null, $legacy);
+
+        // Stored templates may still carry legacy split rules; readers
+        // always see the generic form (see UtilitySplit).
+        if (isset($sensitive['utility_templates']) && is_array($sensitive['utility_templates'])) {
+            $sensitive['utility_templates'] = UtilityTemplates::resolve($sensitive['utility_templates']);
+        }
+
+        return $sensitive;
     }
 
     public function persistHouseholdSensitive(Household $household, array $sensitive): void

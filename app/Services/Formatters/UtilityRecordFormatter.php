@@ -5,6 +5,7 @@ namespace App\Services\Formatters;
 use App\Models\Household;
 use App\Models\Utility;
 use App\Models\UtilitySettlement;
+use App\Support\UtilitySplit;
 
 class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
 {
@@ -13,23 +14,42 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
         return [
             'type' => (string) $u->type,
             'total' => (float) $u->total,
-            'paid_by' => $u->paid_by,
-            'split_rule' => (string) ($u->split_rule ?? 'shared'),
+            'paid_by' => UtilitySplit::normalizePaidBy($u->paid_by),
+            'split_rule' => UtilitySplit::normalizeSplitRule($u->split_rule),
         ];
     }
 
     public function utilityResolved(Utility $u, Household $household): array
     {
-        return $this->resolve($household, $u->encrypted_payload, $this->utilityLegacy($u));
+        $resolved = $this->resolve($household, $u->encrypted_payload, $this->utilityLegacy($u));
+
+        // Stored payloads may still carry legacy person-specific values;
+        // every reader sees the generic form without a data migration.
+        $resolved['paid_by'] = UtilitySplit::normalizePaidBy(
+            isset($resolved['paid_by']) ? (string) $resolved['paid_by'] : null,
+        );
+        $resolved['split_rule'] = UtilitySplit::normalizeSplitRule(
+            isset($resolved['split_rule']) ? (string) $resolved['split_rule'] : null,
+        );
+
+        return $resolved;
     }
 
     public function persistUtility(Utility $u, Household $household, array $sensitive): void
     {
+        // Writes always store the generic form, whatever the caller sent.
+        $sensitive['paid_by'] = UtilitySplit::normalizePaidBy(
+            isset($sensitive['paid_by']) ? (string) $sensitive['paid_by'] : null,
+        );
+        $sensitive['split_rule'] = UtilitySplit::normalizeSplitRule(
+            isset($sensitive['split_rule']) ? (string) $sensitive['split_rule'] : null,
+        );
+
         $this->persist($household, $u, $sensitive, [
             'type' => '—',
             'total' => 0,
             'paid_by' => null,
-            'split_rule' => 'shared',
+            'split_rule' => UtilitySplit::RULE_SHARED,
         ]);
     }
 
@@ -43,8 +63,12 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             'total' => (float) ($s['total'] ?? 0),
             'dueDate' => $u->due_date,
             'paidDate' => $u->paid_date,
-            'paidBy' => $s['paid_by'] ?? null,
-            'splitRule' => (string) ($s['split_rule'] ?? 'shared'),
+            'paidBy' => UtilitySplit::normalizePaidBy(
+                isset($s['paid_by']) ? (string) $s['paid_by'] : null,
+            ),
+            'splitRule' => UtilitySplit::normalizeSplitRule(
+                isset($s['split_rule']) ? (string) $s['split_rule'] : null,
+            ),
         ];
     }
 

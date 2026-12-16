@@ -228,10 +228,17 @@ class SharingSettlementTest extends TestCase
     public function test_partial_member_is_blocked(): void
     {
         [$household, , $b] = $this->householdWithTwoMembers();
+        $household->update(['utility_split_enabled' => false, 'utility_split_partner_id' => null]);
         $partial = $this->makeUser($household, ['role' => 'partial', 'permissions' => ['utilities']]);
         Sanctum::actingAs($partial);
 
-        $this->getJson('/api/settlements')->assertForbidden();
+        // Settlements are readable, but only the utility-split part:
+        // sharing balances and history stay empty for partial members.
+        $this->getJson('/api/settlements')->assertOk()
+            ->assertJsonPath('balances', [])
+            ->assertJsonPath('history', [])
+            ->assertJsonPath('utility_split.enabled', false)
+            ->assertJsonPath('utility_split.open_months', []);
         $this->getJson('/api/household/sharing')->assertForbidden();
         $this->putJson('/api/household/sharing', ['mode' => 'separate'])->assertForbidden();
         $this->postJson('/api/settlements', [
