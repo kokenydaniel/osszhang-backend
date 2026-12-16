@@ -306,6 +306,8 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
             ->whereNumber('id')->whereUuid('paymentId');
         Route::delete('/debts/{id}/payments/{paymentId}', [DebtController::class, 'destroyPayment'])
             ->whereNumber('id')->whereUuid('paymentId');
+        Route::post('/debts/{id}/duplicate-warnings/dismiss', [DebtController::class, 'dismissDuplicateWarning'])
+            ->whereNumber('id');
         Route::apiResource('debts', DebtController::class);
     });
 
