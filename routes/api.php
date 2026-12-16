@@ -298,6 +298,14 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     });
 
     Route::middleware('tier.module:debts')->group(function () {
+        // Common debt-payment record: instalments from the budget page
+        // and extra payments from the debts page write the same row.
+        Route::post('/debts/{id}/payments', [DebtController::class, 'storePayment'])
+            ->whereNumber('id');
+        Route::patch('/debts/{id}/payments/{paymentId}', [DebtController::class, 'updatePayment'])
+            ->whereNumber('id')->whereUuid('paymentId');
+        Route::delete('/debts/{id}/payments/{paymentId}', [DebtController::class, 'destroyPayment'])
+            ->whereNumber('id')->whereUuid('paymentId');
         Route::apiResource('debts', DebtController::class);
     });
 

@@ -4,6 +4,7 @@ namespace App\Services\Formatters;
 
 use App\Models\Debt;
 use App\Models\Household;
+use App\Support\DebtPayments;
 
 class DebtRecordFormatter extends AbstractEncryptedRecordFormatter
 {
@@ -56,44 +57,54 @@ class DebtRecordFormatter extends AbstractEncryptedRecordFormatter
             'budgetSyncEnabled' => (bool) ($s['budget_sync_enabled'] ?? false),
             'budgetStartYear' => isset($s['budget_start_year']) ? (int) $s['budget_start_year'] : null,
             'budgetStartMonth' => isset($s['budget_start_month']) ? (int) $s['budget_start_month'] : null,
-            'paidInstallmentMonths' => array_values($s['paid_installment_months'] ?? []),
-            'installmentPayments' => $this->formatInstallmentPayments($s),
+            'paidInstallmentMonths' => $this->formatPaidInstallmentMonths($s),
+            'installmentPayments' => $this->formatInstallmentPayments($d, $s),
             'attachmentCount' => (int) ($d->attachments_count ?? $d->attachments()->count()),
         ];
     }
 
-    private function formatInstallmentPayments(array $s): array
+    /**
+     * Stored months, de-duplicated and sorted. Mutations re-derive this
+     * list from the payment rows (see DebtService); the stored value is
+     * kept as-is on read so legacy months without payment rows survive.
+     */
+    private function formatPaidInstallmentMonths(array $s): array
+    {
+        $months = $s['paid_installment_months'] ?? [];
+        if (! is_array($months)) {
+            return [];
+        }
+
+        $months = array_values(array_unique(array_filter(
+            $months,
+            fn ($month) => DebtPayments::isValidPeriod($month),
+        )));
+        sort($months);
+
+        return $months;
+    }
+
+    private function formatInstallmentPayments(Debt $d, array $s): array
     {
         $raw = $s['installment_payments'] ?? [];
         if (! is_array($raw)) {
             return [];
         }
 
-        $out = [];
-        foreach ($raw as $row) {
-            if (! is_array($row)) {
-                continue;
-            }
-            $period = (string) ($row['period'] ?? '');
-            if (! preg_match('/^\d{4}-\d{2}$/', $period)) {
-                continue;
-            }
-            $paidAt = $row['paid_at'] ?? $row['paidAt'] ?? null;
-            $source = (string) ($row['source'] ?? 'budget');
-            if (! in_array($source, ['budget', 'debt_pay'], true)) {
-                $source = 'budget';
-            }
-            $out[] = [
-                'period' => $period,
-                'paidAt' => is_string($paidAt) && $paidAt !== '' ? $paidAt : null,
-                'amount' => (float) ($row['amount'] ?? 0),
-                'source' => $source,
-                'note' => isset($row['note']) && is_string($row['note']) && trim($row['note']) !== '' ? trim($row['note']) : null,
-            ];
-        }
+        // Normalising on read gives legacy rows a stable id, a kind and a
+        // principal/interest/fee split without rewriting stored data.
+        $rows = DebtPayments::normalizeRows($raw, $d->id);
 
-        usort($out, fn ($a, $b) => strcmp((string) $b['period'], (string) $a['period']));
+        // Newest first; within a period the later payment date first.
+        usort($rows, function ($a, $b) {
+            $byPeriod = strcmp((string) $b['period'], (string) $a['period']);
+            if ($byPeriod !== 0) {
+                return $byPeriod;
+            }
 
-        return $out;
+            return strcmp((string) ($b['paid_at'] ?? ''), (string) ($a['paid_at'] ?? ''));
+        });
+
+        return array_map(fn (array $row) => DebtPayments::formatRow($row), $rows);
     }
 }
