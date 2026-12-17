@@ -80,6 +80,8 @@ class UtilityService
             throw new \InvalidArgumentException('Az elszámolást a „Tartozás rendezése” gombbal rögzítsd, ne új rezsi sorral.');
         }
 
+        $payer = $this->resolvePayer($household, $validated);
+
         $u = new Utility([
             'household_id' => $household->id,
             'due_date' => $validated['dueDate'],
@@ -89,8 +91,15 @@ class UtilityService
             'type' => $validated['type'],
             'total' => (float) $validated['total'],
             // Legacy input values are accepted but stored generically.
-            'paid_by' => UtilitySplit::normalizePaidBy($validated['paidBy'] ?? null),
+            'paid_by' => $payer['paid_by'],
+            'paidByUserId' => $payer['paidByUserId'],
             'split_rule' => UtilitySplit::normalizeSplitRule($validated['splitRule'] ?? null),
+            // Snapshot the ratio on the bill: an explicit value wins,
+            // otherwise the household default at creation time. Later
+            // default changes never rewrite this bill.
+            'partnerSharePercent' => isset($validated['partnerSharePercent'])
+                ? UtilitySplit::normalizePartnerSharePercent($validated['partnerSharePercent'])
+                : $household->utilityPartnerSharePercent(),
         ]);
         $u->save();
 
@@ -121,10 +130,16 @@ class UtilityService
                 $input['splitRule'] !== null ? (string) $input['splitRule'] : null,
             );
         }
-        if (array_key_exists('paidBy', $input)) {
-            $sensitive['paid_by'] = UtilitySplit::normalizePaidBy(
-                $input['paidBy'] !== null ? (string) $input['paidBy'] : null,
-            );
+        if (array_key_exists('paidBy', $input) || array_key_exists('paidByUserId', $input)) {
+            $payer = $this->resolvePayer($household, $input);
+            $sensitive['paid_by'] = $payer['paid_by'];
+            $sensitive['paidByUserId'] = $payer['paidByUserId'];
+        }
+        if (array_key_exists('partnerSharePercent', $input)) {
+            // Explicit null resets the bill to the household default.
+            $sensitive['partnerSharePercent'] = $input['partnerSharePercent'] !== null
+                ? UtilitySplit::normalizePartnerSharePercent($input['partnerSharePercent'])
+                : $household->utilityPartnerSharePercent();
         }
         if (array_key_exists('dueDate', $input)) {
             $u->due_date = $input['dueDate'];
@@ -137,6 +152,51 @@ class UtilityService
         $u->save();
 
         return $this->crypto->formatUtility($u, $household);
+    }
+
+    /**
+     * Resolve who paid from the input. A payer person
+     * (paidByUserId, a same-household member) wins and the side is
+     * derived from it server-side: the utility-split partner pays as
+     * the partner side, anyone else as the household side. Without a
+     * person, the legacy paidBy side alone is accepted and no person
+     * is stored; clearing the payer clears both.
+     *
+     * @return array{paid_by: ?string, paidByUserId: ?int}
+     */
+    private function resolvePayer(Household $household, array $input): array
+    {
+        $payerUserId = $input['paidByUserId'] ?? null;
+
+        if ($payerUserId !== null && $payerUserId !== '') {
+            $payerUserId = (int) $payerUserId;
+            $isMember = User::query()
+                ->where('household_id', $household->id)
+                ->whereKey($payerUserId)
+                ->exists();
+            if (! $isMember) {
+                throw new \InvalidArgumentException('A kiválasztott fizető nem része ennek a háztartásnak.');
+            }
+
+            return [
+                'paid_by' => UtilitySplit::sideForPayerUserId(
+                    $payerUserId,
+                    $household->utility_split_partner_id !== null
+                        ? (int) $household->utility_split_partner_id
+                        : null,
+                ),
+                'paidByUserId' => $payerUserId,
+            ];
+        }
+
+        return [
+            'paid_by' => UtilitySplit::normalizePaidBy(
+                isset($input['paidBy']) && $input['paidBy'] !== null
+                    ? (string) $input['paidBy']
+                    : null,
+            ),
+            'paidByUserId' => null,
+        ];
     }
 
     public function delete(int $householdId, int|string $id): void
@@ -340,10 +400,14 @@ class UtilityService
                 'type' => $source['type'],
                 'total' => (float) ($source['total'] ?? 0),
                 'paid_by' => null,
+                'paidByUserId' => null,
                 // Cloning a legacy bill writes the generic split rule.
                 'split_rule' => UtilitySplit::normalizeSplitRule(
                     isset($source['split_rule']) ? (string) $source['split_rule'] : null,
                 ),
+                // A cloned bill is a new bill: it snapshots the current
+                // household default, not the source bill's ratio.
+                'partnerSharePercent' => $household->utilityPartnerSharePercent(),
             ]);
             $u->save();
             $created++;

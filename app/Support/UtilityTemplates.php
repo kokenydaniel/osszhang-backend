@@ -36,12 +36,18 @@ class UtilityTemplates
             $provider = trim((string) ($row['provider'] ?? ''));
             $paymentMethod = trim((string) ($row['payment_method'] ?? $row['paymentMethod'] ?? ''));
             $budgetCategory = trim((string) ($row['budget_category'] ?? $row['budgetCategory'] ?? ''));
+            // A template may carry its own ratio; when it does not, the
+            // key stays absent and new bills use the household default.
+            $partnerSharePercent = $row['partner_share_percent'] ?? $row['partnerSharePercent'] ?? null;
 
             $out[] = array_filter([
                 'type' => $type,
                 'total' => max(0, (float) ($row['total'] ?? 0)),
                 'due_day' => $dueDay,
                 'split_rule' => $split,
+                'partner_share_percent' => is_numeric($partnerSharePercent)
+                    ? UtilitySplit::normalizePartnerSharePercent($partnerSharePercent)
+                    : null,
                 'provider' => $provider !== '' ? $provider : null,
                 'payment_method' => $paymentMethod !== '' ? $paymentMethod : null,
                 'budget_category' => $budgetCategory !== '' ? $budgetCategory : null,

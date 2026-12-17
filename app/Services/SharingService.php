@@ -340,6 +340,7 @@ class SharingService
      * excluded; months where nothing is owed yet are not listed.
      *
      * @return array{enabled: bool, partner: ?array{id: int, name: string},
+     *               partner_share_percent: int|float,
      *               open_months: array<int, array{year: int, month: int,
      *               net_amount: float, partner_owes: float, household_owes: float}>,
      *               total_net_amount: float}
@@ -355,6 +356,9 @@ class SharingService
             'partner' => $partner !== null
                 ? ['id' => (int) $partner->id, 'name' => $this->displayName($partner)]
                 : null,
+            // Household default ratio for new bills; each open month
+            // is computed from the bills' own snapshots.
+            'partner_share_percent' => $household->utilityPartnerSharePercent(),
             'open_months' => [],
             'total_net_amount' => 0.0,
         ];

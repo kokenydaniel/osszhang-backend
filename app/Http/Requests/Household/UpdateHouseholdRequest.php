@@ -88,6 +88,8 @@ class UpdateHouseholdRequest extends FormRequest
             // UtilityTemplates::resolve normalizes to the generic form.
             'utility_templates.*.split_rule' => ['sometimes', Rule::in(UtilitySplit::acceptedSplitRuleValues())],
             'utility_templates.*.splitRule' => ['sometimes', Rule::in(UtilitySplit::acceptedSplitRuleValues())],
+            'utility_templates.*.partner_share_percent' => 'sometimes|nullable|numeric|min:0|max:100',
+            'utility_templates.*.partnerSharePercent' => 'sometimes|nullable|numeric|min:0|max:100',
             'savings_settings' => 'sometimes|array',
             'savings_settings.owners' => 'sometimes|array',
             'savings_settings.owners.*' => 'string|max:100',
@@ -150,6 +152,7 @@ class UpdateHouseholdRequest extends FormRequest
             'utilities_settings.clone_from_previous_month' => 'sometimes|boolean',
             'utilities_settings.settlement_auto_suggest' => 'sometimes|boolean',
             'utilities_settings.default_payer_user_id' => 'sometimes|nullable|integer',
+            'utilities_settings.partner_share_percent' => 'sometimes|numeric|min:0|max:100',
             'dashboard_settings' => 'sometimes|array',
             'dashboard_settings.widget_order' => 'sometimes|array',
             'dashboard_settings.widget_order.*' => 'in:alerts,ai_cfo,primary_metrics,secondary_metrics,main_grid,business_chart,ai_briefing',
