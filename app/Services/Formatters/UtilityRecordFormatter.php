@@ -6,6 +6,7 @@ use App\Models\Household;
 use App\Models\Utility;
 use App\Models\UtilitySettlement;
 use App\Support\UtilitySplit;
+use App\Support\UtilitySplitParticipants;
 
 class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
 {
@@ -20,6 +21,10 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             // the payer person: they count as 50% with no person.
             'partnerSharePercent' => UtilitySplit::DEFAULT_PARTNER_SHARE_PERCENT,
             'paidByUserId' => null,
+            // Legacy bills predate the participant snapshot and the
+            // private owner person.
+            'splitParticipants' => null,
+            'privateOwnerUserId' => null,
         ];
     }
 
@@ -46,6 +51,17 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             ? (int) $paidByUserId
             : null;
         unset($resolved['paid_by_user_id']);
+        // Participant snapshot ([{userId, percent}] summing to 100);
+        // legacy bills have none and keep the two-side calculation.
+        $resolved['splitParticipants'] = UtilitySplitParticipants::normalizeBill(
+            $resolved['splitParticipants'] ?? $resolved['split_participants'] ?? null,
+        );
+        unset($resolved['split_participants']);
+        $privateOwnerUserId = $resolved['privateOwnerUserId'] ?? $resolved['private_owner_user_id'] ?? null;
+        $resolved['privateOwnerUserId'] = is_numeric($privateOwnerUserId) && (int) $privateOwnerUserId > 0
+            ? (int) $privateOwnerUserId
+            : null;
+        unset($resolved['private_owner_user_id']);
 
         return $resolved;
     }
@@ -68,6 +84,15 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             ? (int) $paidByUserId
             : null;
         unset($sensitive['paid_by_user_id']);
+        $sensitive['splitParticipants'] = UtilitySplitParticipants::normalizeBill(
+            $sensitive['splitParticipants'] ?? $sensitive['split_participants'] ?? null,
+        );
+        unset($sensitive['split_participants']);
+        $privateOwnerUserId = $sensitive['privateOwnerUserId'] ?? $sensitive['private_owner_user_id'] ?? null;
+        $sensitive['privateOwnerUserId'] = is_numeric($privateOwnerUserId) && (int) $privateOwnerUserId > 0
+            ? (int) $privateOwnerUserId
+            : null;
+        unset($sensitive['private_owner_user_id']);
 
         $this->persist($household, $u, $sensitive, [
             'type' => '—',
@@ -96,6 +121,8 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             'paidByUserId' => $s['paidByUserId'] ?? null,
             'partnerSharePercent' => $s['partnerSharePercent']
                 ?? UtilitySplit::DEFAULT_PARTNER_SHARE_PERCENT,
+            'splitParticipants' => $s['splitParticipants'] ?? null,
+            'privateOwnerUserId' => $s['privateOwnerUserId'] ?? null,
         ];
     }
 

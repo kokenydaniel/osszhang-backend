@@ -11,6 +11,7 @@ use App\Support\DebtsSettings as DebtsSettingsSupport;
 use App\Support\MetersSettings as MetersSettingsSupport;
 use App\Support\SavingsSettings as SavingsSettingsSupport;
 use App\Support\UtilitiesSettings as UtilitiesSettingsSupport;
+use App\Support\UtilitySplitParticipants;
 use App\Support\UtilityTemplates as UtilityTemplatesSupport;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -113,7 +114,25 @@ class Household extends Model
 
     public function resolvedUtilitiesSettings(): array
     {
-        return UtilitiesSettingsSupport::resolve($this->utilities_settings);
+        $settings = UtilitiesSettingsSupport::resolve($this->utilities_settings);
+        // Effective default participants: the stored list, or the
+        // two-person list derived from the legacy partner setup.
+        $settings['split_participants'] = UtilitySplitParticipants::resolveForHousehold(
+            $this,
+            $settings,
+        );
+
+        return $settings;
+    }
+
+    /**
+     * Effective default utility-split participants
+     * ([{user_id, percent}] summing to 100, empty when no split
+     * partner/participants are configured).
+     */
+    public function utilitySplitParticipants(): array
+    {
+        return $this->resolvedUtilitiesSettings()['split_participants'];
     }
 
     /** Default partner share percent for new shared utility bills. */

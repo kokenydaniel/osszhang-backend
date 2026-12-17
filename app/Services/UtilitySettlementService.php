@@ -18,8 +18,17 @@ class UtilitySettlementService
         $amount = (float) ($resolved['amount'] ?? 0);
         $direction = (string) ($resolved['direction'] ?? $settlement->direction);
 
-        if ($direction === 'partner_pays_household') {
+        if (isset($resolved['boundary_amount']) && is_numeric($resolved['boundary_amount'])) {
+            // Multi settlements record their exact signed wallet
+            // effect (zero when every transfer was internal).
+            $boundaryAmount = (float) $resolved['boundary_amount'];
+            if ($boundaryAmount != 0.0) {
+                $this->crypto->adjustManualBalance($household, -$boundaryAmount);
+            }
+        } elseif ($direction === 'partner_pays_household') {
             $this->crypto->adjustManualBalance($household, -$amount);
+        } elseif ($direction === 'multi') {
+            // No recorded wallet effect to reverse.
         } else {
             $this->crypto->adjustManualBalance($household, $amount);
         }

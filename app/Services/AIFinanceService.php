@@ -809,8 +809,20 @@ class AIFinanceService
             return $total;
         }
 
+        // A private owner on the partner side leaves nothing to the
+        // household; a household-side owner bears it all.
+        $privateOwnerUserId = $s['privateOwnerUserId'] ?? null;
+        if ($privateOwnerUserId !== null) {
+            return $household->utility_split_partner_id !== null
+                && (int) $privateOwnerUserId === (int) $household->utility_split_partner_id
+                ? 0.0
+                : $total;
+        }
+
         // Household-side share by the bill's ratio snapshot
-        // (legacy bills: 50%), matching the budget calculation.
+        // (legacy bills: 50%), matching the budget calculation. With a
+        // participant snapshot the ratio mirrors the partner's percent,
+        // so the remainder is the other participants' combined share.
         return $rule === UtilitySplit::RULE_SHARED
             ? UtilitySplit::householdShare($total, $s['partnerSharePercent'] ?? null)
             : ($rule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE ? $total : 0);

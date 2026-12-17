@@ -153,6 +153,12 @@ class UpdateHouseholdRequest extends FormRequest
             'utilities_settings.settlement_auto_suggest' => 'sometimes|boolean',
             'utilities_settings.default_payer_user_id' => 'sometimes|nullable|integer',
             'utilities_settings.partner_share_percent' => 'sometimes|numeric|min:0|max:100',
+            // Participant list shape only; membership/uniqueness/sum
+            // are validated in HouseholdService with a clear message.
+            'utilities_settings.split_participants' => 'sometimes|nullable|array',
+            'utilities_settings.split_participants.*.user_id' => 'sometimes|nullable|integer',
+            'utilities_settings.split_participants.*.userId' => 'sometimes|nullable|integer',
+            'utilities_settings.split_participants.*.percent' => 'sometimes|nullable|numeric|min:0|max:100',
             'dashboard_settings' => 'sometimes|array',
             'dashboard_settings.widget_order' => 'sometimes|array',
             'dashboard_settings.widget_order.*' => 'in:alerts,ai_cfo,primary_metrics,secondary_metrics,main_grid,business_chart,ai_briefing',
