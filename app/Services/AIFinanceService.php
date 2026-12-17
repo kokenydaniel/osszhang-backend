@@ -805,8 +805,14 @@ class AIFinanceService
             isset($s['split_rule']) ? (string) $s['split_rule'] : null,
         );
 
+        if (! $household->utility_split_enabled) {
+            return $total;
+        }
+
+        // Household-side share by the bill's ratio snapshot
+        // (legacy bills: 50%), matching the budget calculation.
         return $rule === UtilitySplit::RULE_SHARED
-            ? $total / 2
+            ? UtilitySplit::householdShare($total, $s['partnerSharePercent'] ?? null)
             : ($rule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE ? $total : 0);
     }
 

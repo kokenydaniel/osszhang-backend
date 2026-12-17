@@ -21,8 +21,14 @@ class UtilitySplit
     /** The utility-split partner paid the bill. */
     public const PAID_BY_PARTNER = 'partner';
 
-    /** Cost is split 50/50 between household and partner. */
+    /**
+     * Cost is split between household and partner by the bill's
+     * partnerSharePercent snapshot (the partner's percentage share).
+     */
     public const RULE_SHARED = 'shared';
+
+    /** Partner share used when a bill/household has no stored ratio. */
+    public const DEFAULT_PARTNER_SHARE_PERCENT = 50;
 
     /** Cost belongs entirely to the household side. */
     public const RULE_HOUSEHOLD_PRIVATE = 'household-private';
@@ -101,5 +107,53 @@ class UtilitySplit
             self::RULE_HOUSEHOLD_PRIVATE,
             self::RULE_PARTNER_PRIVATE,
         ], true) ? $value : self::RULE_SHARED;
+    }
+
+    /**
+     * Effective partner share percent: legacy bills without a stored
+     * snapshot (null/missing/non-numeric) count as the 50% default, and
+     * stored values are clamped into the valid 0-100 range. Whole
+     * percentages come back as int so the API shows 50, not 50.0.
+     */
+    public static function normalizePartnerSharePercent(mixed $value): int|float
+    {
+        if (! is_numeric($value)) {
+            return self::DEFAULT_PARTNER_SHARE_PERCENT;
+        }
+
+        $percent = round(max(0.0, min(100.0, (float) $value)), 2);
+
+        return floor($percent) === $percent ? (int) $percent : $percent;
+    }
+
+    /** The partner's share of a shared bill, rounded to fillér/cent. */
+    public static function partnerShare(float $total, mixed $partnerSharePercent): float
+    {
+        return round($total * (float) self::normalizePartnerSharePercent($partnerSharePercent) / 100, 2);
+    }
+
+    /**
+     * The household's share of a shared bill. Derived as the remainder
+     * after the partner share so the two shares always sum to the total.
+     */
+    public static function householdShare(float $total, mixed $partnerSharePercent): float
+    {
+        return round($total - self::partnerShare($total, $partnerSharePercent), 2);
+    }
+
+    /**
+     * Which side a payer person belongs to: the utility-split partner
+     * pays as the partner side, every other household member as the
+     * household side. No payer person means no side.
+     */
+    public static function sideForPayerUserId(?int $payerUserId, ?int $partnerId): ?string
+    {
+        if ($payerUserId === null) {
+            return null;
+        }
+
+        return $partnerId !== null && $payerUserId === $partnerId
+            ? self::PAID_BY_PARTNER
+            : self::PAID_BY_HOUSEHOLD;
     }
 }

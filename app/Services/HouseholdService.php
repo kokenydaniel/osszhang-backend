@@ -59,6 +59,35 @@ class HouseholdService
             }
         }
 
+        // Turning the split on in this request needs a valid partner
+        // (sent now or already stored). Unrelated updates stay allowed
+        // for legacy households that are enabled without a partner.
+        if ($request->has('utility_split_enabled') && $request->boolean('utility_split_enabled')) {
+            $partnerId = $request->has('utility_split_partner_id')
+                ? $request->utility_split_partner_id
+                : $household->utility_split_partner_id;
+            $partner = $partnerId !== null
+                ? User::query()->where('household_id', $household->id)->find($partnerId)
+                : null;
+            if ($partner === null) {
+                throw new HttpResponseException(response()->json([
+                    'message' => 'A rezsi megosztáshoz válassz egy háztartási tagot partnernek.',
+                    'errors' => ['utility_split_partner_id' => ['A rezsi megosztáshoz partner szükséges.']],
+                ], 422));
+            }
+        }
+
+        $defaultPayerId = is_array($request->utilities_settings)
+            ? ($request->utilities_settings['default_payer_user_id'] ?? null)
+            : null;
+        if ($defaultPayerId !== null
+            && ! User::query()->where('household_id', $household->id)->whereKey((int) $defaultPayerId)->exists()) {
+            throw new HttpResponseException(response()->json([
+                'message' => 'Az alapértelmezett fizető nem része ennek a háztartásnak.',
+                'errors' => ['utilities_settings.default_payer_user_id' => ['Az alapértelmezett fizető nem része ennek a háztartásnak.']],
+            ], 422));
+        }
+
         $data = [];
         $householdSensitive = null;
 
@@ -135,7 +164,12 @@ class HouseholdService
             $data['budget_settings'] = BudgetSettings::resolve($request->budget_settings);
         }
         if ($request->has('utilities_settings')) {
-            $data['utilities_settings'] = UtilitiesSettings::resolve($request->utilities_settings);
+            // Merge over the stored settings so a partial update (e.g.
+            // only partner_share_percent) keeps the other values.
+            $data['utilities_settings'] = UtilitiesSettings::resolve(array_merge(
+                $household->resolvedUtilitiesSettings(),
+                is_array($request->utilities_settings) ? $request->utilities_settings : [],
+            ));
         }
         if ($request->has('dashboard_settings')) {
             $data['dashboard_settings'] = DashboardSettings::resolve($request->dashboard_settings);

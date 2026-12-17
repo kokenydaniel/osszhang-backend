@@ -16,6 +16,10 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             'total' => (float) $u->total,
             'paid_by' => UtilitySplit::normalizePaidBy($u->paid_by),
             'split_rule' => UtilitySplit::normalizeSplitRule($u->split_rule),
+            // Legacy column-only bills predate the ratio snapshot and
+            // the payer person: they count as 50% with no person.
+            'partnerSharePercent' => UtilitySplit::DEFAULT_PARTNER_SHARE_PERCENT,
+            'paidByUserId' => null,
         ];
     }
 
@@ -31,6 +35,17 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
         $resolved['split_rule'] = UtilitySplit::normalizeSplitRule(
             isset($resolved['split_rule']) ? (string) $resolved['split_rule'] : null,
         );
+        // Effective ratio: bills stored before the snapshot existed
+        // have no key and count as the 50% default.
+        $resolved['partnerSharePercent'] = UtilitySplit::normalizePartnerSharePercent(
+            $resolved['partnerSharePercent'] ?? $resolved['partner_share_percent'] ?? null,
+        );
+        unset($resolved['partner_share_percent']);
+        $paidByUserId = $resolved['paidByUserId'] ?? $resolved['paid_by_user_id'] ?? null;
+        $resolved['paidByUserId'] = is_numeric($paidByUserId) && (int) $paidByUserId > 0
+            ? (int) $paidByUserId
+            : null;
+        unset($resolved['paid_by_user_id']);
 
         return $resolved;
     }
@@ -44,6 +59,15 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
         $sensitive['split_rule'] = UtilitySplit::normalizeSplitRule(
             isset($sensitive['split_rule']) ? (string) $sensitive['split_rule'] : null,
         );
+        $sensitive['partnerSharePercent'] = UtilitySplit::normalizePartnerSharePercent(
+            $sensitive['partnerSharePercent'] ?? $sensitive['partner_share_percent'] ?? null,
+        );
+        unset($sensitive['partner_share_percent']);
+        $paidByUserId = $sensitive['paidByUserId'] ?? $sensitive['paid_by_user_id'] ?? null;
+        $sensitive['paidByUserId'] = is_numeric($paidByUserId) && (int) $paidByUserId > 0
+            ? (int) $paidByUserId
+            : null;
+        unset($sensitive['paid_by_user_id']);
 
         $this->persist($household, $u, $sensitive, [
             'type' => '—',
@@ -69,6 +93,9 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             'splitRule' => UtilitySplit::normalizeSplitRule(
                 isset($s['split_rule']) ? (string) $s['split_rule'] : null,
             ),
+            'paidByUserId' => $s['paidByUserId'] ?? null,
+            'partnerSharePercent' => $s['partnerSharePercent']
+                ?? UtilitySplit::DEFAULT_PARTNER_SHARE_PERCENT,
         ];
     }
 

@@ -23,6 +23,12 @@ class StoreUtilityRequest extends FormRequest
             // stored data is always normalized to the generic form.
             'splitRule' => ['nullable', Rule::in(UtilitySplit::acceptedSplitRuleValues())],
             'paidBy' => ['nullable', Rule::in(UtilitySplit::acceptedPaidByValues())],
+            // Payer person; same-household membership is checked in
+            // UtilityService, which derives the paidBy side from it.
+            'paidByUserId' => 'sometimes|nullable|integer',
+            // Partner share percent snapshot; absent/null means the
+            // household default at creation time.
+            'partnerSharePercent' => 'sometimes|nullable|numeric|min:0|max:100',
             'paidDate' => 'nullable|date',
         ];
     }

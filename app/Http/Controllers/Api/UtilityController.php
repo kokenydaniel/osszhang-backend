@@ -40,9 +40,11 @@ class UtilityController extends Controller
         $request->validate([
             'splitRule' => ['sometimes', 'nullable', Rule::in(UtilitySplit::acceptedSplitRuleValues())],
             'paidBy' => ['sometimes', 'nullable', Rule::in(UtilitySplit::acceptedPaidByValues())],
+            'paidByUserId' => 'sometimes|nullable|integer',
+            'partnerSharePercent' => 'sometimes|nullable|numeric|min:0|max:100',
         ]);
 
-        $input = collect(['type', 'total', 'splitRule', 'paidBy', 'dueDate', 'paidDate'])
+        $input = collect(['type', 'total', 'splitRule', 'paidBy', 'paidByUserId', 'partnerSharePercent', 'dueDate', 'paidDate'])
             ->filter(fn ($key) => $request->has($key))
             ->mapWithKeys(fn ($key) => [$key => $request->input($key)])
             ->all();

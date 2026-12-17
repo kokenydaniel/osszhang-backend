@@ -186,7 +186,13 @@ class BudgetCashflowCalculator
             || (int) $user->id !== (int) $household->utility_split_partner_id;
 
         if ($splitRule === UtilitySplit::RULE_SHARED) {
-            return $total / 2;
+            // The viewer's side share by the bill's ratio snapshot
+            // (legacy bills: 50%); shares sum to the total.
+            $partnerSharePercent = $resolved['partnerSharePercent'] ?? null;
+
+            return $onHouseholdSide
+                ? UtilitySplit::householdShare($total, $partnerSharePercent)
+                : UtilitySplit::partnerShare($total, $partnerSharePercent);
         }
         if ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE) {
             return $onHouseholdSide ? $total : 0.0;

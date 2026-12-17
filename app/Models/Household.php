@@ -116,6 +116,12 @@ class Household extends Model
         return UtilitiesSettingsSupport::resolve($this->utilities_settings);
     }
 
+    /** Default partner share percent for new shared utility bills. */
+    public function utilityPartnerSharePercent(): int|float
+    {
+        return $this->resolvedUtilitiesSettings()['partner_share_percent'];
+    }
+
     public function resolvedUtilityTemplates(): array
     {
         return UtilityTemplatesSupport::resolve($this->utility_templates);

@@ -62,11 +62,16 @@ class UtilityBalanceService
             }
 
             if ($splitRule === UtilitySplit::RULE_SHARED) {
+                // Per-bill ratio snapshot (legacy bills: 50%). The
+                // partner owes their share of a household-paid bill;
+                // the household owes its remainder share of a
+                // partner-paid bill. Shares sum to the total.
+                $partnerSharePercent = $s['partnerSharePercent'] ?? null;
                 if ($householdPaid) {
-                    $householdReceivable += $total / 2;
+                    $householdReceivable += UtilitySplit::partnerShare($total, $partnerSharePercent);
                 }
                 if ($partnerPaid) {
-                    $householdPayable += $total / 2;
+                    $householdPayable += UtilitySplit::householdShare($total, $partnerSharePercent);
                 }
             } elseif ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE) {
                 if ($partnerPaid) {
