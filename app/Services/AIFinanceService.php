@@ -14,6 +14,7 @@ use App\Models\Wallet;
 use App\Support\AiUsageContext;
 use App\Support\MeterMonthlyConsumption;
 use App\Support\UtilitySplit;
+use App\Support\UtilitySplitParticipants;
 use App\Services\Finance\PaymentPriorityCalculator;
 use App\Services\Finance\VatEstimationCalculator;
 use Carbon\Carbon;
@@ -810,13 +811,44 @@ class AIFinanceService
         }
 
         // A private owner on the partner side leaves nothing to the
-        // household; a household-side owner bears it all.
+        // household; a household-side owner (person or group) bears
+        // it all.
+        $privateGroup = UtilitySplitParticipants::normalizePrivateOwnerParticipant(
+            $s['privateOwnerParticipant'] ?? null,
+        );
+        if ($privateGroup !== null) {
+            return $household->utility_split_partner_id !== null
+                && in_array((int) $household->utility_split_partner_id, $privateGroup['memberUserIds'], true)
+                ? 0.0
+                : $total;
+        }
         $privateOwnerUserId = $s['privateOwnerUserId'] ?? null;
         if ($privateOwnerUserId !== null) {
             return $household->utility_split_partner_id !== null
                 && (int) $privateOwnerUserId === (int) $household->utility_split_partner_id
                 ? 0.0
                 : $total;
+        }
+
+        // Group snapshot: the household portion is every participant
+        // except the one containing the partner, by snapshot percent
+        // (the legacy ratio only mirrors a standalone partner).
+        $splitParticipants = UtilitySplitParticipants::normalizeBill($s['splitParticipants'] ?? null);
+        if ($rule === UtilitySplit::RULE_SHARED
+            && $splitParticipants !== null
+            && UtilitySplitParticipants::hasGroup($splitParticipants)) {
+            $partnerId = $household->utility_split_partner_id !== null
+                ? (int) $household->utility_split_partner_id
+                : null;
+            $householdPercent = 0.0;
+            foreach ($splitParticipants as $participant) {
+                if ($partnerId === null
+                    || ! in_array($partnerId, UtilitySplitParticipants::memberIdsOf($participant), true)) {
+                    $householdPercent += (float) $participant['percent'];
+                }
+            }
+
+            return round($total * $householdPercent / 100, 2);
         }
 
         // Household-side share by the bill's ratio snapshot

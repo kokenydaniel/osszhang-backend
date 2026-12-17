@@ -71,20 +71,39 @@ class UtilityService
     {
         $stored = $resolved['transfers'] ?? null;
         if (is_array($stored) && $stored !== []) {
-            return array_values(array_map(fn (array $t) => [
-                'from_user_id' => isset($t['from_user_id']) ? (int) $t['from_user_id'] : null,
-                'from_name' => (string) ($t['from_name'] ?? ''),
-                'to_user_id' => isset($t['to_user_id']) ? (int) $t['to_user_id'] : null,
-                'to_name' => (string) ($t['to_name'] ?? ''),
-                'amount' => round((float) ($t['amount'] ?? 0), 2),
-            ], array_filter($stored, 'is_array')));
+            return array_values(array_map(function (array $t) {
+                $fromUserId = isset($t['from_user_id']) ? (int) $t['from_user_id'] : null;
+                $toUserId = isset($t['to_user_id']) ? (int) $t['to_user_id'] : null;
+                $fromName = (string) ($t['from_name'] ?? '');
+                $toName = (string) ($t['to_name'] ?? '');
+
+                return [
+                    // Settlements recorded before group participants
+                    // have no participant ids; derive them from the
+                    // user id / pseudo side name.
+                    'from_participant_id' => isset($t['from_participant_id'])
+                        ? (string) $t['from_participant_id']
+                        : self::legacyParticipantId($fromUserId, $fromName),
+                    'from_user_id' => $fromUserId,
+                    'from_name' => $fromName,
+                    'to_participant_id' => isset($t['to_participant_id'])
+                        ? (string) $t['to_participant_id']
+                        : self::legacyParticipantId($toUserId, $toName),
+                    'to_user_id' => $toUserId,
+                    'to_name' => $toName,
+                    'amount' => round((float) ($t['amount'] ?? 0), 2),
+                ];
+            }, array_filter($stored, 'is_array')));
         }
 
         $partnerId = $partner !== null ? (int) $partner->id : null;
+        $partnerParticipantId = $partnerId !== null ? 'u'.$partnerId : 'partner';
         if ($direction === 'partner_pays_household') {
             return [[
+                'from_participant_id' => $partnerParticipantId,
                 'from_user_id' => $partnerId,
                 'from_name' => $partnerName,
+                'to_participant_id' => 'household',
                 'to_user_id' => null,
                 'to_name' => 'Háztartás',
                 'amount' => round($amount, 2),
@@ -92,12 +111,23 @@ class UtilityService
         }
 
         return [[
+            'from_participant_id' => 'household',
             'from_user_id' => null,
             'from_name' => 'Háztartás',
+            'to_participant_id' => $partnerParticipantId,
             'to_user_id' => $partnerId,
             'to_name' => $partnerName,
             'amount' => round($amount, 2),
         ]];
+    }
+
+    private static function legacyParticipantId(?int $userId, string $name): string
+    {
+        if ($userId !== null) {
+            return 'u'.$userId;
+        }
+
+        return $name === 'Partner' ? 'partner' : 'household';
     }
 
     public function payloadForHousehold(int $householdId, Household $household): array
@@ -159,6 +189,16 @@ class UtilityService
             }
         }
 
+        // Private cost bearer: a person or a group snapshot, never
+        // both — a group sent alongside wins and clears the person.
+        $privateOwnerParticipant = $this->validatePrivateOwnerParticipant(
+            $household,
+            $validated['privateOwnerParticipant'] ?? null,
+        );
+        $privateOwnerUserId = $privateOwnerParticipant !== null
+            ? null
+            : $this->validatePrivateOwner($household, $validated['privateOwnerUserId'] ?? null);
+
         $u = new Utility([
             'household_id' => $household->id,
             'due_date' => $validated['dueDate'],
@@ -181,10 +221,8 @@ class UtilityService
                 $validated['partnerSharePercent'] ?? null,
             ),
             'splitParticipants' => $participants,
-            'privateOwnerUserId' => $this->validatePrivateOwner(
-                $household,
-                $validated['privateOwnerUserId'] ?? null,
-            ),
+            'privateOwnerUserId' => $privateOwnerUserId,
+            'privateOwnerParticipant' => $privateOwnerParticipant,
         ]);
         $u->save();
 
@@ -256,17 +294,33 @@ class UtilityService
                 );
             }
         }
-        if (array_key_exists('privateOwnerUserId', $input)) {
+        if (array_key_exists('privateOwnerParticipant', $input)
+            && $input['privateOwnerParticipant'] !== null) {
+            // A group bearer replaces any person bearer.
+            $sensitive['privateOwnerParticipant'] = $this->validatePrivateOwnerParticipant(
+                $household,
+                $input['privateOwnerParticipant'],
+            );
+            $sensitive['privateOwnerUserId'] = null;
+        } elseif (array_key_exists('privateOwnerUserId', $input)) {
             $sensitive['privateOwnerUserId'] = $this->validatePrivateOwner(
                 $household,
                 $input['privateOwnerUserId'],
             );
+            if ($sensitive['privateOwnerUserId'] !== null) {
+                $sensitive['privateOwnerParticipant'] = null;
+            } elseif (array_key_exists('privateOwnerParticipant', $input)) {
+                $sensitive['privateOwnerParticipant'] = null;
+            }
+        } elseif (array_key_exists('privateOwnerParticipant', $input)) {
+            $sensitive['privateOwnerParticipant'] = null;
         } elseif (array_key_exists('splitRule', $input)
             && UtilitySplit::normalizeSplitRule(
                 $input['splitRule'] !== null ? (string) $input['splitRule'] : null,
             ) === UtilitySplit::RULE_SHARED) {
             // Switching back to shared drops a stale private owner.
             $sensitive['privateOwnerUserId'] = null;
+            $sensitive['privateOwnerParticipant'] = null;
         }
         if (array_key_exists('dueDate', $input)) {
             $u->due_date = $input['dueDate'];
@@ -291,10 +345,23 @@ class UtilityService
             ->all();
     }
 
+    /** @return array<int, int> */
+    private function partialIds(Household $household): array
+    {
+        return User::query()
+            ->where('household_id', $household->id)
+            ->where('role', HouseholdRole::PARTIAL)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
     /**
-     * Validate an explicit bill participant list ([{userId, percent}],
-     * same-household members, unique, summing to exactly 100; a single
-     * participant at 100% is allowed).
+     * Validate an explicit bill participant list (person
+     * [{userId, percent}] and/or group [{id, name, memberUserIds,
+     * percent}] entries, same-household members, no member twice,
+     * partial members never in a group, summing to exactly 100; a
+     * single participant at 100% is allowed).
      */
     private function validateSplitParticipants(Household $household, mixed $value): array
     {
@@ -303,12 +370,35 @@ class UtilityService
             $this->memberIds($household),
             1,
             'userId',
+            $this->partialIds($household),
         );
         if ($validated['error'] !== null) {
             throw new \InvalidArgumentException($validated['error']);
         }
 
         return $validated['participants'];
+    }
+
+    /**
+     * Validate a private-cost group bearer snapshot
+     * ({id, name, memberUserIds}); null/empty means no group bearer.
+     */
+    private function validatePrivateOwnerParticipant(Household $household, mixed $value): ?array
+    {
+        if ($value === null || $value === '' || $value === []) {
+            return null;
+        }
+
+        $validated = UtilitySplitParticipants::validatePrivateOwnerParticipant(
+            $value,
+            $this->memberIds($household),
+            $this->partialIds($household),
+        );
+        if ($validated['error'] !== null) {
+            throw new \InvalidArgumentException($validated['error']);
+        }
+
+        return $validated['participant'];
     }
 
     private function validatePrivateOwner(Household $household, mixed $value): ?int
@@ -583,18 +673,20 @@ class UtilityService
 
     /**
      * A month with no multi-participant bill (no snapshot over two
-     * people, no private owner) settles exactly like the legacy
-     * two-side split did.
+     * people, no group participant, no private owner) settles exactly
+     * like the legacy two-side split did.
      */
     private function isLegacyStyleMonth($monthBills, Household $household): bool
     {
         foreach ($monthBills as $bill) {
             $resolved = $this->crypto->utilityResolved($bill, $household);
-            if (! empty($resolved['privateOwnerUserId'])) {
+            if (! empty($resolved['privateOwnerUserId'])
+                || ! empty($resolved['privateOwnerParticipant'])) {
                 return false;
             }
             $participants = $resolved['splitParticipants'] ?? null;
-            if (is_array($participants) && count($participants) > 2) {
+            if (is_array($participants)
+                && (count($participants) > 2 || UtilitySplitParticipants::hasGroup($participants))) {
                 return false;
             }
         }
@@ -689,6 +781,7 @@ class UtilityService
                 ),
                 'splitParticipants' => $this->defaultBillParticipants($household),
                 'privateOwnerUserId' => $source['privateOwnerUserId'] ?? null,
+                'privateOwnerParticipant' => $source['privateOwnerParticipant'] ?? null,
             ]);
             $u->save();
             $created++;

@@ -25,6 +25,7 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             // private owner person.
             'splitParticipants' => null,
             'privateOwnerUserId' => null,
+            'privateOwnerParticipant' => null,
         ];
     }
 
@@ -62,6 +63,12 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             ? (int) $privateOwnerUserId
             : null;
         unset($resolved['private_owner_user_id']);
+        // Private cost borne by a group snapshot ({id, name,
+        // memberUserIds}); legacy bills have none.
+        $resolved['privateOwnerParticipant'] = UtilitySplitParticipants::normalizePrivateOwnerParticipant(
+            $resolved['privateOwnerParticipant'] ?? $resolved['private_owner_participant'] ?? null,
+        );
+        unset($resolved['private_owner_participant']);
 
         return $resolved;
     }
@@ -93,6 +100,12 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             ? (int) $privateOwnerUserId
             : null;
         unset($sensitive['private_owner_user_id']);
+        // Private cost borne by a group snapshot ({id, name,
+        // memberUserIds}); legacy bills have none.
+        $sensitive['privateOwnerParticipant'] = UtilitySplitParticipants::normalizePrivateOwnerParticipant(
+            $sensitive['privateOwnerParticipant'] ?? $sensitive['private_owner_participant'] ?? null,
+        );
+        unset($sensitive['private_owner_participant']);
 
         $this->persist($household, $u, $sensitive, [
             'type' => '—',
@@ -123,6 +136,7 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
                 ?? UtilitySplit::DEFAULT_PARTNER_SHARE_PERCENT,
             'splitParticipants' => $s['splitParticipants'] ?? null,
             'privateOwnerUserId' => $s['privateOwnerUserId'] ?? null,
+            'privateOwnerParticipant' => $s['privateOwnerParticipant'] ?? null,
         ];
     }
 
