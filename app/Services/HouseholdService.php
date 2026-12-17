@@ -76,7 +76,19 @@ class HouseholdService
                     ->pluck('id')
                     ->map(fn ($id) => (int) $id)
                     ->all();
-                $validated = UtilitySplitParticipants::validate($rawParticipants, $memberIds, 2);
+                $partialIds = User::query()
+                    ->where('household_id', $household->id)
+                    ->where('role', HouseholdRole::PARTIAL)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+                $validated = UtilitySplitParticipants::validate(
+                    $rawParticipants,
+                    $memberIds,
+                    2,
+                    'user_id',
+                    $partialIds,
+                );
                 if ($validated['error'] !== null) {
                     throw new HttpResponseException(response()->json([
                         'message' => $validated['error'],
@@ -196,18 +208,22 @@ class HouseholdService
             $data['budget_settings'] = BudgetSettings::resolve($request->budget_settings);
         }
         // Keep the legacy partner fields in sync with the participant
-        // list: the partial-role participant is the partner, otherwise
-        // the chosen/stored partner when still a participant, otherwise
-        // the second participant. partner_share_percent mirrors that
-        // partner's percent.
+        // list. The partner is always a standalone person participant
+        // (never a group member): the partial-role participant if
+        // there is one, otherwise the chosen/stored partner when still
+        // standalone, otherwise — with a group on the list — the only
+        // standalone person, and for person-only lists the second
+        // participant as before. An all-group list has no partner
+        // person. partner_share_percent mirrors that partner's
+        // percent.
         $syncPartnerFor = function (array $participants) use ($household, $request): ?int {
-            if ($participants === []) {
+            $standaloneIds = UtilitySplitParticipants::standaloneIds($participants);
+            if ($standaloneIds === []) {
                 return null;
             }
-            $participantIds = array_map(fn (array $p) => (int) $p['user_id'], $participants);
             $partial = User::query()
                 ->where('household_id', $household->id)
-                ->whereIn('id', $participantIds)
+                ->whereIn('id', $standaloneIds)
                 ->where('role', HouseholdRole::PARTIAL)
                 ->orderBy('id')
                 ->first();
@@ -217,17 +233,20 @@ class HouseholdService
             $sentPartnerId = $request->has('utility_split_partner_id') && $request->utility_split_partner_id !== null
                 ? (int) $request->utility_split_partner_id
                 : null;
-            if ($sentPartnerId !== null && in_array($sentPartnerId, $participantIds, true)) {
+            if ($sentPartnerId !== null && in_array($sentPartnerId, $standaloneIds, true)) {
                 return $sentPartnerId;
             }
             $storedPartnerId = $household->utility_split_partner_id !== null
                 ? (int) $household->utility_split_partner_id
                 : null;
-            if ($storedPartnerId !== null && in_array($storedPartnerId, $participantIds, true)) {
+            if ($storedPartnerId !== null && in_array($storedPartnerId, $standaloneIds, true)) {
                 return $storedPartnerId;
             }
+            if (UtilitySplitParticipants::hasGroup($participants) && count($standaloneIds) === 1) {
+                return $standaloneIds[0];
+            }
 
-            return $participantIds[1] ?? $participantIds[0];
+            return $standaloneIds[1] ?? $standaloneIds[0];
         };
 
         $settingsOverrides = [];
@@ -235,15 +254,30 @@ class HouseholdService
             $syncPartnerId = $syncPartnerFor($incomingParticipants);
             $data['utility_split_partner_id'] = $syncPartnerId;
             $settingsOverrides['split_participants'] = $incomingParticipants;
-            $settingsOverrides['partner_share_percent'] = UtilitySplitParticipants::percentFor(
+            // All-group lists have no partner person: keep the stored
+            // legacy ratio untouched instead of nulling it.
+            $syncPercent = UtilitySplitParticipants::percentFor(
                 $incomingParticipants,
                 $syncPartnerId,
             );
+            if ($syncPercent !== null) {
+                $settingsOverrides['partner_share_percent'] = $syncPercent;
+            }
         } elseif (! $participantsSent && $storedParticipants !== []) {
             $sentPartnerId = $request->has('utility_split_partner_id') && $request->utility_split_partner_id !== null
                 ? (int) $request->utility_split_partner_id
                 : null;
             $enabling = $request->has('utility_split_enabled') && $request->boolean('utility_split_enabled');
+            if ($sentPartnerId !== null
+                && UtilitySplitParticipants::containsMember($storedParticipants, $sentPartnerId)
+                && ! UtilitySplitParticipants::contains($storedParticipants, $sentPartnerId)) {
+                // The partner must stay a standalone participant; a
+                // group member cannot be picked as partner.
+                throw new HttpResponseException(response()->json([
+                    'message' => 'Csoport tagja nem lehet a rezsi elszámolás partnere, csak saját résztvevő.',
+                    'errors' => ['utility_split_partner_id' => ['Csoport tagja nem lehet a rezsi elszámolás partnere, csak saját résztvevő.']],
+                ], 422));
+            }
             if ($sentPartnerId !== null) {
                 // A newly chosen partner joins the participant list
                 // (with the partner percent) when not on it yet.
@@ -266,10 +300,13 @@ class HouseholdService
                 )) {
                 $syncPartnerId = $syncPartnerFor($storedParticipants);
                 $data['utility_split_partner_id'] = $syncPartnerId;
-                $settingsOverrides['partner_share_percent'] = UtilitySplitParticipants::percentFor(
+                $syncPercent = UtilitySplitParticipants::percentFor(
                     $storedParticipants,
                     $syncPartnerId,
                 );
+                if ($syncPercent !== null) {
+                    $settingsOverrides['partner_share_percent'] = $syncPercent;
+                }
             } elseif (array_key_exists('partner_share_percent', $incomingSettings)
                 && is_numeric($incomingSettings['partner_share_percent'])) {
                 // Legacy ratio edit: move the partner's percent in the

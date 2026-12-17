@@ -263,9 +263,9 @@ class UtilityMultiParticipantTest extends TestCase
 
         $split = $this->utilitySplit();
         $this->assertSame([
-            ['user_id' => $anna->id, 'name' => 'Anna Teszt', 'percent' => 50],
-            ['user_id' => $bence->id, 'name' => 'Bence Teszt', 'percent' => 30],
-            ['user_id' => $csilla->id, 'name' => 'Csilla Teszt', 'percent' => 20],
+            ['participant_id' => 'u'.$anna->id, 'user_id' => $anna->id, 'name' => 'Anna Teszt', 'is_group' => false, 'member_user_ids' => [$anna->id], 'percent' => 50],
+            ['participant_id' => 'u'.$bence->id, 'user_id' => $bence->id, 'name' => 'Bence Teszt', 'is_group' => false, 'member_user_ids' => [$bence->id], 'percent' => 30],
+            ['participant_id' => 'u'.$csilla->id, 'user_id' => $csilla->id, 'name' => 'Csilla Teszt', 'is_group' => false, 'member_user_ids' => [$csilla->id], 'percent' => 20],
         ], $split['participants']);
         $this->assertCount(1, $split['open_months']);
         $month = $split['open_months'][0];
@@ -281,12 +281,16 @@ class UtilityMultiParticipantTest extends TestCase
         // Greedy minimal transfers: Csilla settles both creditors.
         $this->assertSame([
             [
+                'from_participant_id' => 'u'.$csilla->id,
                 'from_user_id' => $csilla->id, 'from_name' => 'Csilla Teszt',
+                'to_participant_id' => 'u'.$bence->id,
                 'to_user_id' => $bence->id, 'to_name' => 'Bence Teszt',
                 'amount' => 3000.0,
             ],
             [
+                'from_participant_id' => 'u'.$csilla->id,
                 'from_user_id' => $csilla->id, 'from_name' => 'Csilla Teszt',
+                'to_participant_id' => 'u'.$anna->id,
                 'to_user_id' => $anna->id, 'to_name' => 'Anna Teszt',
                 'amount' => 1000.0,
             ],

@@ -35,7 +35,22 @@ class StoreUtilityRequest extends FormRequest
             'splitParticipants.*.userId' => 'sometimes|nullable|integer',
             'splitParticipants.*.user_id' => 'sometimes|nullable|integer',
             'splitParticipants.*.percent' => 'sometimes|nullable|numeric|min:0|max:100',
+            // Group participant entry {id, name, memberUserIds, percent}.
+            'splitParticipants.*.id' => 'sometimes|nullable|string',
+            'splitParticipants.*.name' => 'sometimes|nullable|string',
+            'splitParticipants.*.memberUserIds' => 'sometimes|nullable|array',
+            'splitParticipants.*.memberUserIds.*' => 'integer',
+            'splitParticipants.*.member_user_ids' => 'sometimes|nullable|array',
+            'splitParticipants.*.member_user_ids.*' => 'integer',
             'privateOwnerUserId' => 'sometimes|nullable|integer',
+            // Private cost borne by a group {id, name, memberUserIds}.
+            'privateOwnerParticipant' => 'sometimes|nullable|array',
+            'privateOwnerParticipant.id' => 'sometimes|nullable|string',
+            'privateOwnerParticipant.name' => 'sometimes|nullable|string',
+            'privateOwnerParticipant.memberUserIds' => 'sometimes|nullable|array',
+            'privateOwnerParticipant.memberUserIds.*' => 'integer',
+            'privateOwnerParticipant.member_user_ids' => 'sometimes|nullable|array',
+            'privateOwnerParticipant.member_user_ids.*' => 'integer',
             'paidDate' => 'nullable|date',
         ];
     }

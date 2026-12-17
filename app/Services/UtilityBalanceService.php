@@ -27,6 +27,12 @@ use Illuminate\Support\Collection;
  * Settings. The breakdown still names the actual payer. Only an
  * explicit per-bill snapshot or private owner can bring another
  * person into the balances.
+ *
+ * A participant may be a group of members settling as one entry: a
+ * payer who belongs to a group is credited to the group, a private
+ * cost owned by a group member is borne by the group, and transfers
+ * name the group (user ids null). Participant ids are 'u<userId>'
+ * for a person and the stable group id for a group.
  */
 class UtilityBalanceService
 {
@@ -52,8 +58,8 @@ class UtilityBalanceService
      * unpaid_bills with their would-be shares.
      *
      * @return array{
-     *     participants: array<int, array{user_id: ?int, name: string, share_total: float, paid_total: float, balance: float}>,
-     *     transfers: array<int, array{from_user_id: ?int, from_name: string, to_user_id: ?int, to_name: string, amount: float}>,
+     *     participants: array<int, array{participant_id: string, user_id: ?int, name: string, is_group: bool, member_user_ids: array<int, int>, share_total: float, paid_total: float, balance: float}>,
+     *     transfers: array<int, array{from_participant_id: string, from_user_id: ?int, from_name: string, to_participant_id: string, to_user_id: ?int, to_name: string, amount: float}>,
      *     breakdown: array<int, array<string, mixed>>,
      *     unpaid_bills: array<int, array<string, mixed>>,
      *     partner_owes: float, household_owes: float,
@@ -78,34 +84,40 @@ class UtilityBalanceService
         $partnerKey = $partnerId !== null ? self::userKey($partnerId) : self::PARTNER_KEY;
 
         $defaultParticipants = $household->utilitySplitParticipants();
+        // Household side: default participants that neither contain
+        // the partner nor are a partial person. A group on the
+        // household side counts as one participant.
         $householdSideParticipants = array_values(array_filter(
             $defaultParticipants,
-            fn (array $p) => (int) $p['user_id'] !== $partnerId
-                && ($roles[(int) $p['user_id']] ?? null) !== 'partial',
-        ));
-        $participantIds = array_map(
-            fn (array $p) => (int) $p['user_id'],
-            $defaultParticipants,
-        );
-        $firstHouseholdSideId = $householdSideParticipants !== []
-            ? (int) $householdSideParticipants[0]['user_id']
-            : null;
+            function (array $p) use ($partnerId, $roles) {
+                if (UtilitySplitParticipants::isGroup($p)) {
+                    return $partnerId === null
+                        || ! in_array($partnerId, UtilitySplitParticipants::memberIdsOf($p), true);
+                }
+                $userId = (int) $p['user_id'];
 
-        // Participant entries keyed by user key / pseudo key, in
+                return $userId !== $partnerId && ($roles[$userId] ?? null) !== 'partial';
+            },
+        ));
+        $firstHouseholdSide = $householdSideParticipants[0] ?? null;
+
+        // Participant entries keyed by participant id / pseudo key, in
         // first-seen order with the default participants first.
         $entries = [];
-        $ensureEntry = function (string $key) use (&$entries, $names): void {
+        $ensureEntry = function (string $key, ?array $meta = null) use (&$entries, $names): void {
             if (! isset($entries[$key])) {
                 $entries[$key] = [
-                    'user_id' => self::keyUserId($key),
-                    'name' => self::keyName($key, $names),
+                    ...($meta ?? self::keyMeta($key, $names)),
                     'share_total' => 0.0,
                     'paid_total' => 0.0,
                 ];
             }
         };
         foreach ($defaultParticipants as $participant) {
-            $ensureEntry(self::userKey((int) $participant['user_id']));
+            $ensureEntry(
+                UtilitySplitParticipants::participantId($participant),
+                self::entryMeta($participant, $names),
+            );
         }
 
         $breakdown = [];
@@ -133,42 +145,77 @@ class UtilityBalanceService
                 $paidByUserId = null;
             }
 
-            $payerKey = match (true) {
-                $paidByUserId !== null => self::userKey($paidByUserId),
-                $paidBy === UtilitySplit::PAID_BY_PARTNER => $partnerKey,
-                $paidBy === UtilitySplit::PAID_BY_HOUSEHOLD => $firstHouseholdSideId !== null
-                    ? self::userKey($firstHouseholdSideId)
-                    : self::HOUSEHOLD_KEY,
-                default => null,
+            $hasPayer = $paidByUserId !== null
+                || $paidBy === UtilitySplit::PAID_BY_PARTNER
+                || $paidBy === UtilitySplit::PAID_BY_HOUSEHOLD;
+            // The actual payer shown in the breakdown: the person when
+            // recorded, otherwise the side's representative (the
+            // partner, or the first household-side participant — a
+            // group name when that participant is a group).
+            $payerDisplay = match (true) {
+                $paidByUserId !== null => [
+                    'user_id' => $paidByUserId,
+                    'name' => $names[$paidByUserId] ?? 'Ismeretlen tag',
+                ],
+                $paidBy === UtilitySplit::PAID_BY_PARTNER => [
+                    'user_id' => $partnerId,
+                    'name' => self::keyName($partnerKey, $names),
+                ],
+                $paidBy === UtilitySplit::PAID_BY_HOUSEHOLD && $firstHouseholdSide !== null => [
+                    'user_id' => UtilitySplitParticipants::isGroup($firstHouseholdSide)
+                        ? null
+                        : (int) $firstHouseholdSide['user_id'],
+                    'name' => self::entryMeta($firstHouseholdSide, $names)['name'],
+                ],
+                $paidBy === UtilitySplit::PAID_BY_HOUSEHOLD => [
+                    'user_id' => null,
+                    'name' => self::keyName(self::HOUSEHOLD_KEY, $names),
+                ],
+                default => ['user_id' => null, 'name' => null],
             };
 
             // Who the payment is credited to in the balances. The
             // configured participant list is the single source: a
-            // payer in it (or the partner / a partial participant) is
-            // credited personally; a full member outside the list is
-            // credited over the household-side participants, exactly
-            // like a legacy household-side payment.
+            // payer taking part in it is credited to their participant
+            // (their group when they are a group member), the partner /
+            // a partial participant personally; a full member outside
+            // the list is credited over the household-side
+            // participants, exactly like a legacy household-side
+            // payment.
             $credits = [];
-            if ($payerKey !== null) {
-                $payerTakesPart = $paidByUserId !== null && (
-                    in_array($paidByUserId, $participantIds, true)
-                    || $paidByUserId === $partnerId
-                    || ($roles[$paidByUserId] ?? null) === 'partial'
+            if ($hasPayer) {
+                $payerEntry = UtilitySplitParticipants::entryForMember(
+                    $defaultParticipants,
+                    $paidByUserId,
                 );
-                if ($paidByUserId !== null && $payerTakesPart) {
-                    $credits = [['key' => $payerKey, 'amount' => $total]];
+                if ($payerEntry !== null) {
+                    $credits = [[
+                        'key' => UtilitySplitParticipants::participantId($payerEntry),
+                        'meta' => self::entryMeta($payerEntry, $names),
+                        'amount' => $total,
+                    ]];
+                } elseif ($paidByUserId !== null
+                    && ($paidByUserId === $partnerId || ($roles[$paidByUserId] ?? null) === 'partial')) {
+                    $key = self::userKey($paidByUserId);
+                    $credits = [['key' => $key, 'meta' => self::keyMeta($key, $names), 'amount' => $total]];
                 } elseif ($paidByUserId === null && $paidBy === UtilitySplit::PAID_BY_PARTNER) {
-                    $credits = [['key' => $partnerKey, 'amount' => $total]];
+                    $credits = [[
+                        'key' => $partnerKey,
+                        'meta' => self::keyMeta($partnerKey, $names),
+                        'amount' => $total,
+                    ]];
                 } elseif ($householdSideParticipants !== []) {
                     $credits = array_map(
                         fn (array $bearer) => [
                             'key' => $bearer['key'],
+                            'meta' => $bearer['meta'],
                             'amount' => $bearer['amount'],
                         ],
-                        $this->householdSideBearers($total, 100.0, $householdSideParticipants),
+                        $this->householdSideBearers($total, 100.0, $householdSideParticipants, $names),
                     );
                 } else {
-                    $credits = [['key' => $payerKey, 'amount' => $total]];
+                    $key = $paidByUserId !== null ? self::userKey($paidByUserId) : self::HOUSEHOLD_KEY;
+                    $credits = [['key' => $key, 'meta' => self::keyMeta($key, $names), 'amount' => $total]];
                 }
             }
             $payerIsPartner = $paidByUserId !== null
@@ -181,9 +228,10 @@ class UtilityBalanceService
                 $splitRule,
                 $partnerKey,
                 $householdSideParticipants,
-                $participantIds,
+                $defaultParticipants,
                 $partnerId,
                 $roles,
+                $names,
             );
 
             $item = [
@@ -191,28 +239,35 @@ class UtilityBalanceService
                 'name' => (string) ($s['type'] ?? ''),
                 'total' => round($total, 2),
                 'due_date' => $bill->due_date !== null ? (string) $bill->due_date : null,
-                'paid_by_user_id' => $payerKey !== null ? self::keyUserId($payerKey) : null,
-                'paid_by_name' => $payerKey !== null ? self::keyName($payerKey, $names) : null,
+                'paid_by_user_id' => $payerDisplay['user_id'],
+                'paid_by_name' => $payerDisplay['name'],
                 'credited_to_user_ids' => array_values(array_filter(array_map(
                     fn (array $credit) => self::keyUserId($credit['key']),
                     $credits,
                 ), fn (?int $id) => $id !== null)),
+                'credited_to_participant_ids' => array_map(
+                    fn (array $credit) => $credit['key'],
+                    $credits,
+                ),
                 'split_rule' => $splitRule,
                 'shares' => array_map(fn (array $bearer) => [
-                    'user_id' => self::keyUserId($bearer['key']),
-                    'name' => self::keyName($bearer['key'], $names),
+                    'participant_id' => $bearer['key'],
+                    'user_id' => $bearer['meta']['user_id'],
+                    'name' => $bearer['meta']['name'],
+                    'is_group' => $bearer['meta']['is_group'],
+                    'member_user_ids' => $bearer['meta']['member_user_ids'],
                     'percent' => $bearer['percent'],
                     'amount' => $bearer['amount'],
                 ], $bearers),
             ];
 
-            if ($payerKey === null) {
+            if (! $hasPayer) {
                 $unpaidBills[] = $item;
                 continue;
             }
 
             foreach ($credits as $credit) {
-                $ensureEntry($credit['key']);
+                $ensureEntry($credit['key'], $credit['meta']);
                 $entries[$credit['key']]['paid_total'] += $credit['amount'];
             }
             if ($payerIsPartner) {
@@ -222,7 +277,7 @@ class UtilityBalanceService
             }
 
             foreach ($bearers as $bearer) {
-                $ensureEntry($bearer['key']);
+                $ensureEntry($bearer['key'], $bearer['meta']);
                 $entries[$bearer['key']]['share_total'] += $bearer['amount'];
 
                 // Legacy gross figures: what the partner owes the rest
@@ -241,8 +296,11 @@ class UtilityBalanceService
         $participants = [];
         foreach ($entries as $entry) {
             $participants[] = [
+                'participant_id' => $entry['participant_id'],
                 'user_id' => $entry['user_id'],
                 'name' => $entry['name'],
+                'is_group' => $entry['is_group'],
+                'member_user_ids' => $entry['member_user_ids'],
                 'share_total' => round($entry['share_total'], 2),
                 'paid_total' => round($entry['paid_total'], 2),
                 'balance' => round($entry['paid_total'] - $entry['share_total'], 2),
@@ -262,9 +320,9 @@ class UtilityBalanceService
     }
 
     /**
-     * Who bears a bill's cost: [{key, percent, amount}] with amounts
-     * summing exactly to the total (rounding remainder on the largest
-     * share).
+     * Who bears a bill's cost: [{key, meta, percent, amount}] with
+     * amounts summing exactly to the total (rounding remainder on the
+     * largest share). A group bears as one entry.
      */
     private function bearers(
         array $s,
@@ -272,18 +330,49 @@ class UtilityBalanceService
         string $splitRule,
         string $partnerKey,
         array $householdSideParticipants,
-        array $participantIds = [],
+        array $defaultParticipants = [],
         ?int $partnerId = null,
         array $roles = [],
+        array $names = [],
     ): array {
+        // Private cost borne by a group snapshot: the group bears all.
+        $privateGroup = UtilitySplitParticipants::normalizePrivateOwnerParticipant(
+            $s['privateOwnerParticipant'] ?? null,
+        );
+        if ($privateGroup !== null) {
+            $entry = [...$privateGroup, 'percent' => 100];
+
+            return [[
+                'key' => $privateGroup['id'],
+                'meta' => self::entryMeta($entry, $names),
+                'percent' => 100,
+                'amount' => round($total, 2),
+            ]];
+        }
+
         $privateOwnerUserId = isset($s['privateOwnerUserId']) ? (int) $s['privateOwnerUserId'] : null;
         if ($privateOwnerUserId !== null && $privateOwnerUserId > 0) {
-            $ownerTakesPart = in_array($privateOwnerUserId, $participantIds, true)
-                || $privateOwnerUserId === $partnerId
-                || ($roles[$privateOwnerUserId] ?? null) === 'partial';
-            if ($ownerTakesPart) {
+            $ownerEntry = UtilitySplitParticipants::entryForMember(
+                $defaultParticipants,
+                $privateOwnerUserId,
+            );
+            if ($ownerEntry !== null) {
+                // Standalone owner bears personally; a group member's
+                // private cost is borne by their group as one.
                 return [[
-                    'key' => self::userKey($privateOwnerUserId),
+                    'key' => UtilitySplitParticipants::participantId($ownerEntry),
+                    'meta' => self::entryMeta($ownerEntry, $names),
+                    'percent' => 100,
+                    'amount' => round($total, 2),
+                ]];
+            }
+            if ($privateOwnerUserId === $partnerId
+                || ($roles[$privateOwnerUserId] ?? null) === 'partial') {
+                $key = self::userKey($privateOwnerUserId);
+
+                return [[
+                    'key' => $key,
+                    'meta' => self::keyMeta($key, $names),
                     'percent' => 100,
                     'amount' => round($total, 2),
                 ]];
@@ -293,11 +382,13 @@ class UtilityBalanceService
             // it, so the owner shown and the settlement participants
             // always agree (mirrors the frontend).
             if ($householdSideParticipants !== []) {
-                return $this->householdSideBearers($total, 100.0, $householdSideParticipants);
+                return $this->householdSideBearers($total, 100.0, $householdSideParticipants, $names);
             }
+            $key = self::userKey($privateOwnerUserId);
 
             return [[
-                'key' => self::userKey($privateOwnerUserId),
+                'key' => $key,
+                'meta' => self::keyMeta($key, $names),
                 'percent' => 100,
                 'amount' => round($total, 2),
             ]];
@@ -306,19 +397,21 @@ class UtilityBalanceService
         if ($splitRule === UtilitySplit::RULE_PARTNER_PRIVATE) {
             return [[
                 'key' => $partnerKey,
+                'meta' => self::keyMeta($partnerKey, $names),
                 'percent' => 100,
                 'amount' => round($total, 2),
             ]];
         }
 
         if ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE) {
-            return $this->householdSideBearers($total, 100.0, $householdSideParticipants);
+            return $this->householdSideBearers($total, 100.0, $householdSideParticipants, $names);
         }
 
         $splitParticipants = UtilitySplitParticipants::normalizeBill($s['splitParticipants'] ?? null);
         if ($splitParticipants !== null) {
             $bearers = array_map(fn (array $p) => [
-                'key' => self::userKey((int) $p['userId']),
+                'key' => UtilitySplitParticipants::participantId($p),
+                'meta' => self::entryMeta($p, $names),
                 'percent' => $p['percent'],
                 'amount' => round($total * (float) $p['percent'] / 100, 2),
             ], $splitParticipants);
@@ -328,7 +421,13 @@ class UtilityBalanceService
 
         // Legacy shared bill: partner share by the bill's ratio
         // snapshot, remainder shared by the household-side participants
-        // in proportion to their percents (or the pseudo household).
+        // in proportion to their percents (a group as one), or the
+        // pseudo household. With group participants but no partner
+        // person there is no partner side to bear a share, so the
+        // household-side participants bear the whole bill.
+        if ($partnerId === null && UtilitySplitParticipants::hasGroup($defaultParticipants)) {
+            return $this->householdSideBearers($total, 100.0, $householdSideParticipants, $names);
+        }
         $partnerSharePercent = $s['partnerSharePercent'] ?? null;
         $partnerAmount = UtilitySplit::partnerShare($total, $partnerSharePercent);
         $remainder = round($total - $partnerAmount, 2);
@@ -339,9 +438,11 @@ class UtilityBalanceService
                 $remainder,
                 100 - (float) $partnerPercent,
                 $householdSideParticipants,
+                $names,
             ),
             [
                 'key' => $partnerKey,
+                'meta' => self::keyMeta($partnerKey, $names),
                 'percent' => $partnerPercent,
                 'amount' => $partnerAmount,
             ],
@@ -351,14 +452,15 @@ class UtilityBalanceService
     /**
      * Split an amount among the household-side participants in
      * proportion to their default percents (equal when those are all
-     * zero), or to the pseudo household participant when there is no
-     * household-side person.
+     * zero; a group counts as one participant), or to the pseudo
+     * household participant when there is no household-side entry.
      */
-    private function householdSideBearers(float $amount, float $percentTotal, array $householdSideParticipants): array
+    private function householdSideBearers(float $amount, float $percentTotal, array $householdSideParticipants, array $names = []): array
     {
         if ($householdSideParticipants === []) {
             return [[
                 'key' => self::HOUSEHOLD_KEY,
+                'meta' => self::keyMeta(self::HOUSEHOLD_KEY, $names),
                 'percent' => UtilitySplitParticipants::percent($percentTotal),
                 'amount' => round($amount, 2),
             ]];
@@ -375,7 +477,8 @@ class UtilityBalanceService
         foreach ($householdSideParticipants as $index => $participant) {
             $fraction = $weights[$index] / $weightSum;
             $bearers[] = [
-                'key' => self::userKey((int) $participant['user_id']),
+                'key' => UtilitySplitParticipants::participantId($participant),
+                'meta' => self::entryMeta($participant, $names),
                 'percent' => UtilitySplitParticipants::percent($percentTotal * $fraction),
                 'amount' => round($amount * $fraction, 2),
             ];
@@ -431,8 +534,10 @@ class UtilityBalanceService
             $cents = min($debtors[$d]['cents'], $creditors[$c]['cents']);
             if ($cents > 0) {
                 $transfers[] = [
+                    'from_participant_id' => $debtors[$d]['participant']['participant_id'],
                     'from_user_id' => $debtors[$d]['participant']['user_id'],
                     'from_name' => $debtors[$d]['participant']['name'],
+                    'to_participant_id' => $creditors[$c]['participant']['participant_id'],
                     'to_user_id' => $creditors[$c]['participant']['user_id'],
                     'to_name' => $creditors[$c]['participant']['name'],
                     'amount' => round($cents / 100, 2),
@@ -515,7 +620,8 @@ class UtilityBalanceService
 
     private static function keyUserId(string $key): ?int
     {
-        return str_starts_with($key, 'u') ? (int) substr($key, 1) : null;
+        // Only 'u<digits>' is a person; group ids never take that form.
+        return preg_match('/^u(\d+)$/', $key, $m) === 1 ? (int) $m[1] : null;
     }
 
     private static function keyName(string $key, array $names): string
@@ -525,6 +631,51 @@ class UtilityBalanceService
             self::PARTNER_KEY => 'Partner',
             default => $names[self::keyUserId($key)] ?? 'Ismeretlen tag',
         };
+    }
+
+    /**
+     * Display metadata for a participant entry (person or group).
+     *
+     * @return array{participant_id: string, user_id: ?int, name: string, is_group: bool, member_user_ids: array<int, int>}
+     */
+    private static function entryMeta(array $entry, array $names): array
+    {
+        if (UtilitySplitParticipants::isGroup($entry)) {
+            return [
+                'participant_id' => (string) $entry['id'],
+                'user_id' => null,
+                'name' => (string) $entry['name'],
+                'is_group' => true,
+                'member_user_ids' => UtilitySplitParticipants::memberIdsOf($entry),
+            ];
+        }
+        $userId = (int) ($entry['user_id'] ?? $entry['userId'] ?? 0);
+
+        return [
+            'participant_id' => self::userKey($userId),
+            'user_id' => $userId,
+            'name' => $names[$userId] ?? 'Ismeretlen tag',
+            'is_group' => false,
+            'member_user_ids' => [$userId],
+        ];
+    }
+
+    /**
+     * Display metadata for a bare participant/pseudo key.
+     *
+     * @return array{participant_id: string, user_id: ?int, name: string, is_group: bool, member_user_ids: array<int, int>}
+     */
+    private static function keyMeta(string $key, array $names): array
+    {
+        $userId = self::keyUserId($key);
+
+        return [
+            'participant_id' => $key,
+            'user_id' => $userId,
+            'name' => self::keyName($key, $names),
+            'is_group' => false,
+            'member_user_ids' => $userId !== null ? [$userId] : [],
+        ];
     }
 
     private static function displayName(User $user): string

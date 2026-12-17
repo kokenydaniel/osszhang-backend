@@ -159,6 +159,13 @@ class UpdateHouseholdRequest extends FormRequest
             'utilities_settings.split_participants.*.user_id' => 'sometimes|nullable|integer',
             'utilities_settings.split_participants.*.userId' => 'sometimes|nullable|integer',
             'utilities_settings.split_participants.*.percent' => 'sometimes|nullable|numeric|min:0|max:100',
+            // Group participant entry {id, name, member_user_ids, percent}.
+            'utilities_settings.split_participants.*.id' => 'sometimes|nullable|string',
+            'utilities_settings.split_participants.*.name' => 'sometimes|nullable|string',
+            'utilities_settings.split_participants.*.member_user_ids' => 'sometimes|nullable|array',
+            'utilities_settings.split_participants.*.member_user_ids.*' => 'integer',
+            'utilities_settings.split_participants.*.memberUserIds' => 'sometimes|nullable|array',
+            'utilities_settings.split_participants.*.memberUserIds.*' => 'integer',
             'dashboard_settings' => 'sometimes|array',
             'dashboard_settings.widget_order' => 'sometimes|array',
             'dashboard_settings.widget_order.*' => 'in:alerts,ai_cfo,primary_metrics,secondary_metrics,main_grid,business_chart,ai_briefing',

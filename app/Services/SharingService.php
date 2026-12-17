@@ -10,6 +10,7 @@ use App\Models\Utility;
 use App\Models\UtilitySettlement;
 use App\Models\Wallet;
 use App\Support\HouseholdRole;
+use App\Support\UtilitySplitParticipants;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -354,11 +355,18 @@ class SharingService
             ->mapWithKeys(fn (User $u) => [(int) $u->id => $this->displayName($u)])
             ->all();
 
-        $participants = array_map(fn (array $p) => [
-            'user_id' => (int) $p['user_id'],
-            'name' => $names[(int) $p['user_id']] ?? '',
-            'percent' => $p['percent'],
-        ], $household->utilitySplitParticipants());
+        $participants = array_map(function (array $p) use ($names) {
+            $isGroup = UtilitySplitParticipants::isGroup($p);
+
+            return [
+                'participant_id' => UtilitySplitParticipants::participantId($p),
+                'user_id' => $isGroup ? null : (int) $p['user_id'],
+                'name' => $isGroup ? (string) $p['name'] : ($names[(int) $p['user_id']] ?? ''),
+                'is_group' => $isGroup,
+                'member_user_ids' => UtilitySplitParticipants::memberIdsOf($p),
+                'percent' => $p['percent'],
+            ];
+        }, $household->utilitySplitParticipants());
 
         $participantCount = count($participants);
         $isPartialViewer = $viewer !== null && $viewer->role === HouseholdRole::PARTIAL;
