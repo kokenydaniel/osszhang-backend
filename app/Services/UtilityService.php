@@ -9,7 +9,9 @@ use App\Models\Utility;
 use App\Models\UtilitySettlement;
 use App\Support\AccessControl;
 use App\Support\MonthDates;
+use App\Support\HouseholdRole;
 use App\Support\UtilitySplit;
+use App\Support\UtilitySplitParticipants;
 use Illuminate\Support\Facades\DB;
 
 class UtilityService
@@ -30,10 +32,22 @@ class UtilityService
         $direction = (string) ($resolved['direction'] ?? $s->direction);
         $partnerName = $partner?->first_name ?? 'Partner';
 
-        $summary = match ($direction) {
-            'partner_pays_household' => "{$partnerName} {$amount} Ft-ot fizetett neked (rezsi tartozás rendezve).",
-            default => "Te fizettél {$partnerName} felé {$amount} Ft-ot (rezsi tartozás rendezve).",
-        };
+        $transfers = $this->settlementTransfers($resolved, $direction, $amount, $partner, $partnerName);
+
+        if ($direction === 'multi' || count($transfers) > 1) {
+            $parts = array_map(
+                fn (array $t) => $t['from_name'].' → '.$t['to_name'].': '
+                    .number_format($t['amount'], floor($t['amount']) === $t['amount'] ? 0 : 2, ',', ' ')
+                    .' Ft',
+                $transfers,
+            );
+            $summary = 'Rezsi elszámolás rendezve: '.implode('; ', $parts).'.';
+        } else {
+            $summary = match ($direction) {
+                'partner_pays_household' => "{$partnerName} {$amount} Ft-ot fizetett neked (rezsi tartozás rendezve).",
+                default => "Te fizettél {$partnerName} felé {$amount} Ft-ot (rezsi tartozás rendezve).",
+            };
+        }
 
         return [
             'id' => $s->id,
@@ -41,11 +55,49 @@ class UtilityService
             'month' => $s->month,
             'amount' => $amount,
             'direction' => $direction,
+            'transfers' => $transfers,
             'settledAt' => $s->settled_at->format('Y-m-d'),
             'transactionId' => $s->transaction_id,
             'partnerName' => $partnerName,
             'summary' => $summary,
         ];
+    }
+
+    /**
+     * Settling transfers stored on the settlement; legacy settlements
+     * (amount + direction only) synthesize the single partner transfer.
+     */
+    private function settlementTransfers(array $resolved, string $direction, float $amount, ?User $partner, string $partnerName): array
+    {
+        $stored = $resolved['transfers'] ?? null;
+        if (is_array($stored) && $stored !== []) {
+            return array_values(array_map(fn (array $t) => [
+                'from_user_id' => isset($t['from_user_id']) ? (int) $t['from_user_id'] : null,
+                'from_name' => (string) ($t['from_name'] ?? ''),
+                'to_user_id' => isset($t['to_user_id']) ? (int) $t['to_user_id'] : null,
+                'to_name' => (string) ($t['to_name'] ?? ''),
+                'amount' => round((float) ($t['amount'] ?? 0), 2),
+            ], array_filter($stored, 'is_array')));
+        }
+
+        $partnerId = $partner !== null ? (int) $partner->id : null;
+        if ($direction === 'partner_pays_household') {
+            return [[
+                'from_user_id' => $partnerId,
+                'from_name' => $partnerName,
+                'to_user_id' => null,
+                'to_name' => 'Háztartás',
+                'amount' => round($amount, 2),
+            ]];
+        }
+
+        return [[
+            'from_user_id' => null,
+            'from_name' => 'Háztartás',
+            'to_user_id' => $partnerId,
+            'to_name' => $partnerName,
+            'amount' => round($amount, 2),
+        ]];
     }
 
     public function payloadForHousehold(int $householdId, Household $household): array
@@ -82,6 +134,31 @@ class UtilityService
 
         $payer = $this->resolvePayer($household, $validated);
 
+        // Participant snapshot: an explicit list wins, otherwise the
+        // household default at creation time (when the split is on).
+        // An explicit legacy ratio moves the partner's percent inside
+        // the snapshot so both always agree.
+        $participants = array_key_exists('splitParticipants', $validated)
+            && $validated['splitParticipants'] !== null
+            ? $this->validateSplitParticipants($household, $validated['splitParticipants'])
+            : null;
+        if ($participants === null && $household->utility_split_enabled) {
+            $participants = $this->defaultBillParticipants($household);
+            $partnerId = $household->utility_split_partner_id !== null
+                ? (int) $household->utility_split_partner_id
+                : null;
+            if ($participants !== null
+                && isset($validated['partnerSharePercent'])
+                && UtilitySplitParticipants::contains($participants, $partnerId, 'userId')) {
+                $participants = UtilitySplitParticipants::withParticipantPercent(
+                    $participants,
+                    $partnerId,
+                    UtilitySplit::normalizePartnerSharePercent($validated['partnerSharePercent']),
+                    'userId',
+                );
+            }
+        }
+
         $u = new Utility([
             'household_id' => $household->id,
             'due_date' => $validated['dueDate'],
@@ -94,12 +171,20 @@ class UtilityService
             'paid_by' => $payer['paid_by'],
             'paidByUserId' => $payer['paidByUserId'],
             'split_rule' => UtilitySplit::normalizeSplitRule($validated['splitRule'] ?? null),
-            // Snapshot the ratio on the bill: an explicit value wins,
-            // otherwise the household default at creation time. Later
-            // default changes never rewrite this bill.
-            'partnerSharePercent' => isset($validated['partnerSharePercent'])
-                ? UtilitySplit::normalizePartnerSharePercent($validated['partnerSharePercent'])
-                : $household->utilityPartnerSharePercent(),
+            // Snapshot the ratio on the bill: the partner's percent in
+            // the participant snapshot, else an explicit value, else
+            // the household default. Later default changes never
+            // rewrite this bill.
+            'partnerSharePercent' => $this->snapshotPartnerPercent(
+                $household,
+                $participants,
+                $validated['partnerSharePercent'] ?? null,
+            ),
+            'splitParticipants' => $participants,
+            'privateOwnerUserId' => $this->validatePrivateOwner(
+                $household,
+                $validated['privateOwnerUserId'] ?? null,
+            ),
         ]);
         $u->save();
 
@@ -135,11 +220,53 @@ class UtilityService
             $sensitive['paid_by'] = $payer['paid_by'];
             $sensitive['paidByUserId'] = $payer['paidByUserId'];
         }
-        if (array_key_exists('partnerSharePercent', $input)) {
+        if (array_key_exists('splitParticipants', $input)) {
+            // Explicit null resets the bill to the household default
+            // participants; an explicit list is validated as-is. The
+            // legacy ratio follows the partner's percent in the new
+            // snapshot (participants win over a ratio sent alongside).
+            $sensitive['splitParticipants'] = $input['splitParticipants'] !== null
+                ? $this->validateSplitParticipants($household, $input['splitParticipants'])
+                : ($household->utility_split_enabled
+                    ? $this->defaultBillParticipants($household)
+                    : null);
+            $sensitive['partnerSharePercent'] = $this->snapshotPartnerPercent(
+                $household,
+                $sensitive['splitParticipants'],
+                null,
+            );
+        } elseif (array_key_exists('partnerSharePercent', $input)) {
             // Explicit null resets the bill to the household default.
             $sensitive['partnerSharePercent'] = $input['partnerSharePercent'] !== null
                 ? UtilitySplit::normalizePartnerSharePercent($input['partnerSharePercent'])
                 : $household->utilityPartnerSharePercent();
+            // Keep an existing participant snapshot in agreement: move
+            // the partner's percent, scale the other participants.
+            $partnerId = $household->utility_split_partner_id !== null
+                ? (int) $household->utility_split_partner_id
+                : null;
+            $existingParticipants = $sensitive['splitParticipants'] ?? null;
+            if (is_array($existingParticipants)
+                && UtilitySplitParticipants::contains($existingParticipants, $partnerId, 'userId')) {
+                $sensitive['splitParticipants'] = UtilitySplitParticipants::withParticipantPercent(
+                    $existingParticipants,
+                    $partnerId,
+                    $sensitive['partnerSharePercent'],
+                    'userId',
+                );
+            }
+        }
+        if (array_key_exists('privateOwnerUserId', $input)) {
+            $sensitive['privateOwnerUserId'] = $this->validatePrivateOwner(
+                $household,
+                $input['privateOwnerUserId'],
+            );
+        } elseif (array_key_exists('splitRule', $input)
+            && UtilitySplit::normalizeSplitRule(
+                $input['splitRule'] !== null ? (string) $input['splitRule'] : null,
+            ) === UtilitySplit::RULE_SHARED) {
+            // Switching back to shared drops a stale private owner.
+            $sensitive['privateOwnerUserId'] = null;
         }
         if (array_key_exists('dueDate', $input)) {
             $u->due_date = $input['dueDate'];
@@ -152,6 +279,82 @@ class UtilityService
         $u->save();
 
         return $this->crypto->formatUtility($u, $household);
+    }
+
+    /** @return array<int, int> */
+    private function memberIds(Household $household): array
+    {
+        return User::query()
+            ->where('household_id', $household->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
+    /**
+     * Validate an explicit bill participant list ([{userId, percent}],
+     * same-household members, unique, summing to exactly 100; a single
+     * participant at 100% is allowed).
+     */
+    private function validateSplitParticipants(Household $household, mixed $value): array
+    {
+        $validated = UtilitySplitParticipants::validate(
+            $value,
+            $this->memberIds($household),
+            1,
+            'userId',
+        );
+        if ($validated['error'] !== null) {
+            throw new \InvalidArgumentException($validated['error']);
+        }
+
+        return $validated['participants'];
+    }
+
+    private function validatePrivateOwner(Household $household, mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $ownerId = (int) $value;
+        if (! in_array($ownerId, $this->memberIds($household), true)) {
+            throw new \InvalidArgumentException('A kiválasztott tulajdonos nem része ennek a háztartásnak.');
+        }
+
+        return $ownerId;
+    }
+
+    /** Household default participants in bill snapshot format, if any. */
+    private function defaultBillParticipants(Household $household): ?array
+    {
+        $participants = $household->utilitySplitParticipants();
+
+        return $participants !== []
+            ? UtilitySplitParticipants::toBillFormat($participants)
+            : null;
+    }
+
+    /**
+     * Legacy ratio stored alongside a participant snapshot: the
+     * partner's percent in the snapshot when present, else the
+     * explicit ratio, else the household default.
+     */
+    private function snapshotPartnerPercent(Household $household, ?array $participants, mixed $explicitRatio): int|float
+    {
+        $partnerId = $household->utility_split_partner_id !== null
+            ? (int) $household->utility_split_partner_id
+            : null;
+        $partnerPercent = $participants !== null
+            ? UtilitySplitParticipants::percentFor($participants, $partnerId, 'userId')
+            : null;
+        if ($partnerPercent !== null) {
+            return $partnerPercent;
+        }
+
+        return $explicitRatio !== null
+            ? UtilitySplit::normalizePartnerSharePercent($explicitRatio)
+            : $household->utilityPartnerSharePercent();
     }
 
     /**
@@ -245,55 +448,101 @@ class UtilityService
             ->get()
             ->filter(fn (Utility $u) => ! UtilityBalanceService::isLegacySettlementBill($u, $household, $this->crypto));
 
-        $totals = $this->balance->compute($monthBills, $user, true, $household, $this->crypto);
-        $net = $totals['net_balance'];
+        $ledger = $this->balance->multiLedger($monthBills, $household, $this->crypto);
+        $transfers = $ledger['transfers'];
 
-        if (abs($net) < 0.01) {
+        if ($transfers === []) {
             throw new \InvalidArgumentException('Nincs elszámolandó tartozás ebben a hónapban.');
         }
 
         $this->cipher->ensureCipherKey($household);
 
         $partner = $household->utilitySplitPartner;
+        $partnerId = $household->utility_split_partner_id !== null
+            ? (int) $household->utility_split_partner_id
+            : null;
         $partnerName = $partner?->first_name ?? 'Partner';
         $settledAt = now()->format('Y-m-d');
         $dueDate = MonthDates::shiftToMonth($settledAt, (int) $validated['year'], (int) $validated['month']);
-        $amount = abs($net);
-        $sharedWallet = $this->wallets->ensureSharedWallet($household);
+        $amount = round(array_sum(array_column($transfers, 'amount')), 2);
 
-        if ($net > 0) {
-            $direction = 'partner_pays_household';
-            $txType = 'income';
-            $description = "Rezsi elszámolás – {$partnerName} befizette";
-        } else {
-            $direction = 'household_pays_partner';
-            $txType = 'expense';
-            $description = "Rezsi elszámolás – {$partnerName} felé kifizetve";
+        // Legacy direction for a single partner transfer; anything
+        // else (several transfers, or none involving the partner) is
+        // a multi settlement.
+        $direction = 'multi';
+        if (count($transfers) === 1) {
+            if ($partnerId !== null && $transfers[0]['from_user_id'] === $partnerId) {
+                $direction = 'partner_pays_household';
+            } elseif ($partnerId !== null && $transfers[0]['to_user_id'] === $partnerId) {
+                $direction = 'household_pays_partner';
+            } elseif ($partnerId === null && $transfers[0]['from_name'] === 'Partner') {
+                // Legacy enabled-without-partner month: the pseudo
+                // partner side settles like the old two-side split.
+                $direction = 'partner_pays_household';
+            } elseif ($partnerId === null && $transfers[0]['to_name'] === 'Partner') {
+                $direction = 'household_pays_partner';
+            }
         }
 
-        $transaction = new Transaction([
-            'household_id' => $household->id,
-            'wallet_id' => $sharedWallet->id,
-            'user_id' => $user->id,
-            'type' => $txType,
-            'due_date' => $dueDate,
-            'paid_date' => $settledAt,
-            'is_budget' => false,
-            'is_reserve' => false,
-        ]);
+        // Only money crossing the partial-member boundary enters or
+        // leaves the shared wallet: a partial member paying in is
+        // income, paying a partial member out is an expense. Transfers
+        // between full members are internal and create no transaction.
+        $partialUsers = User::query()
+            ->where('household_id', $household->id)
+            ->where('role', HouseholdRole::PARTIAL)
+            ->get();
+        $partialIds = $partialUsers->pluck('id')->map(fn ($id) => (int) $id)->all();
 
-        $this->sensitive->persistSensitive($transaction, $household, [
-            'description' => $description,
-            'category' => 'Rezsi elszámolás',
-            'amount' => $amount,
-            'subItems' => [],
-        ]);
-        $transaction->save();
+        $boundaryAmount = 0.0;
+        foreach ($transfers as $transfer) {
+            $fromPartial = $transfer['from_user_id'] !== null
+                && in_array($transfer['from_user_id'], $partialIds, true);
+            $toPartial = $transfer['to_user_id'] !== null
+                && in_array($transfer['to_user_id'], $partialIds, true);
+            if ($fromPartial && ! $toPartial) {
+                $boundaryAmount += $transfer['amount'];
+            } elseif (! $fromPartial && $toPartial) {
+                $boundaryAmount -= $transfer['amount'];
+            }
+        }
+        $boundaryAmount = round($boundaryAmount, 2);
 
-        if ($direction === 'partner_pays_household') {
-            $this->crypto->adjustManualBalance($household, $amount);
-        } else {
-            $this->crypto->adjustManualBalance($household, -$amount);
+        if ($boundaryAmount == 0.0 && $partialIds === [] && $direction !== 'multi'
+            && $this->isLegacyStyleMonth($monthBills, $household)) {
+            // Legacy two-side month with a full-member partner: keep
+            // the historical wallet transaction and balance adjustment.
+            $boundaryAmount = $direction === 'partner_pays_household' ? $amount : -$amount;
+        }
+
+        $transaction = null;
+        if ($boundaryAmount != 0.0) {
+            $sharedWallet = $this->wallets->ensureSharedWallet($household);
+            $boundaryName = $partialUsers->first()?->first_name ?? $partnerName;
+            $description = $boundaryAmount > 0
+                ? "Rezsi elszámolás – {$boundaryName} befizette"
+                : "Rezsi elszámolás – {$boundaryName} felé kifizetve";
+
+            $transaction = new Transaction([
+                'household_id' => $household->id,
+                'wallet_id' => $sharedWallet->id,
+                'user_id' => $user->id,
+                'type' => $boundaryAmount > 0 ? 'income' : 'expense',
+                'due_date' => $dueDate,
+                'paid_date' => $settledAt,
+                'is_budget' => false,
+                'is_reserve' => false,
+            ]);
+
+            $this->sensitive->persistSensitive($transaction, $household, [
+                'description' => $description,
+                'category' => 'Rezsi elszámolás',
+                'amount' => abs($boundaryAmount),
+                'subItems' => [],
+            ]);
+            $transaction->save();
+
+            $this->crypto->adjustManualBalance($household, $boundaryAmount);
         }
 
         Utility::where('household_id', $household->id)
@@ -310,11 +559,15 @@ class UtilityService
             'year' => $validated['year'],
             'month' => $validated['month'],
             'settled_at' => $settledAt,
-            'transaction_id' => $transaction->id,
+            'transaction_id' => $transaction?->id,
         ]);
         $this->crypto->persistSettlement($settlement, $household, [
             'amount' => $amount,
             'direction' => $direction,
+            'transfers' => $transfers,
+            // Signed wallet effect, so unsettling reverses exactly
+            // what settling applied (zero for internal transfers).
+            'boundary_amount' => $boundaryAmount,
         ]);
         $settlement->save();
 
@@ -326,6 +579,27 @@ class UtilityService
             'manual_balance' => $this->crypto->resolvedManualBalance($household),
             ...$this->payloadForHousehold($household->id, $household->fresh()->load('utilitySplitPartner')),
         ];
+    }
+
+    /**
+     * A month with no multi-participant bill (no snapshot over two
+     * people, no private owner) settles exactly like the legacy
+     * two-side split did.
+     */
+    private function isLegacyStyleMonth($monthBills, Household $household): bool
+    {
+        foreach ($monthBills as $bill) {
+            $resolved = $this->crypto->utilityResolved($bill, $household);
+            if (! empty($resolved['privateOwnerUserId'])) {
+                return false;
+            }
+            $participants = $resolved['splitParticipants'] ?? null;
+            if (is_array($participants) && count($participants) > 2) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function unsettleMonth(Household $household, array $validated): array
@@ -406,8 +680,15 @@ class UtilityService
                     isset($source['split_rule']) ? (string) $source['split_rule'] : null,
                 ),
                 // A cloned bill is a new bill: it snapshots the current
-                // household default, not the source bill's ratio.
-                'partnerSharePercent' => $household->utilityPartnerSharePercent(),
+                // household default participants and ratio, not the
+                // source bill's. The private owner carries over.
+                'partnerSharePercent' => $this->snapshotPartnerPercent(
+                    $household,
+                    $this->defaultBillParticipants($household),
+                    null,
+                ),
+                'splitParticipants' => $this->defaultBillParticipants($household),
+                'privateOwnerUserId' => $source['privateOwnerUserId'] ?? null,
             ]);
             $u->save();
             $created++;

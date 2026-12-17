@@ -36,6 +36,12 @@ class UtilitiesSettings
             'partner_share_percent' => UtilitySplit::normalizePartnerSharePercent(
                 $stored['partner_share_percent'] ?? $defaults['partner_share_percent'] ?? null,
             ),
+            // Stored multi-participant default list ([{user_id, percent}]
+            // summing to 100). Empty means unset: Household derives the
+            // two-person default from the legacy partner setup instead.
+            'split_participants' => UtilitySplitParticipants::normalizeStored(
+                $stored['split_participants'] ?? null,
+            ),
         ];
     }
 }

@@ -65,12 +65,12 @@ class SharingController extends Controller
                 'balances' => [],
                 'history' => [],
                 'sharing' => SharingService::defaults(),
-                'utility_split' => $this->sharing->utilitySplitPayload($household),
+                'utility_split' => $this->sharing->utilitySplitPayload($household, $user),
             ]);
         }
 
         return response()->json(
-            $this->sharing->settlementsPayload($household),
+            $this->sharing->settlementsPayload($household, $request->user()),
         );
     }
 
@@ -89,7 +89,7 @@ class SharingController extends Controller
         $settlement = $this->sharing->recordSettlement($household, $request->user(), $request->all());
 
         return response()->json(array_merge(
-            $this->sharing->settlementsPayload($household),
+            $this->sharing->settlementsPayload($household, $request->user()),
             ['settlement' => [
                 'id' => $settlement->id,
                 'from_user_id' => (int) $settlement->from_user_id,

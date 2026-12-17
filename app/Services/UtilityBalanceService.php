@@ -6,10 +6,28 @@ use App\Models\Household;
 use App\Models\User;
 use App\Models\Utility;
 use App\Support\UtilitySplit;
+use App\Support\UtilitySplitParticipants;
 use Illuminate\Support\Collection;
 
+/**
+ * Utility-split balances.
+ *
+ * multiLedger() is the general computation: every bill's cost is borne
+ * by its participant snapshot (or, for legacy bills, by the partner at
+ * the bill's partnerSharePercent and the household-side participants
+ * sharing the remainder), and whoever paid is credited the total.
+ * Balances net paid against borne shares; transfers settle them with
+ * the fewest payments. The legacy two-side totals are derived from the
+ * same ledger, so old data produces exactly the old numbers.
+ */
 class UtilityBalanceService
 {
+    /** Pseudo participant for the household side when it has no person. */
+    private const HOUSEHOLD_KEY = 'household';
+
+    /** Pseudo participant for the partner side when no partner is set. */
+    private const PARTNER_KEY = 'partner';
+
     public static function isLegacySettlementBill(Utility $utility, ?Household $household = null, ?EncryptedRecordService $crypto = null): bool
     {
         $type = $utility->type;
@@ -20,10 +38,63 @@ class UtilityBalanceService
         return stripos($type, 'kiegyenlít') !== false;
     }
 
-    private function absoluteLedger(Collection $bills, bool $splitEnabled, Household $household, EncryptedRecordService $crypto): array
+    /**
+     * Participant balances, settling transfers and per-bill breakdown.
+     * Only bills with a recorded payer count; the rest are listed under
+     * unpaid_bills with their would-be shares.
+     *
+     * @return array{
+     *     participants: array<int, array{user_id: ?int, name: string, share_total: float, paid_total: float, balance: float}>,
+     *     transfers: array<int, array{from_user_id: ?int, from_name: string, to_user_id: ?int, to_name: string, amount: float}>,
+     *     breakdown: array<int, array<string, mixed>>,
+     *     unpaid_bills: array<int, array<string, mixed>>,
+     *     partner_owes: float, household_owes: float,
+     *     household_paid_total: float, partner_paid_total: float,
+     * }
+     */
+    public function multiLedger(Collection $bills, Household $household, EncryptedRecordService $crypto): array
     {
-        $householdReceivable = 0.0;
-        $householdPayable = 0.0;
+        $names = User::query()
+            ->where('household_id', $household->id)
+            ->get()
+            ->mapWithKeys(fn (User $u) => [(int) $u->id => self::displayName($u)])
+            ->all();
+
+        $partnerId = $household->utility_split_partner_id !== null
+            ? (int) $household->utility_split_partner_id
+            : null;
+        $partnerKey = $partnerId !== null ? self::userKey($partnerId) : self::PARTNER_KEY;
+
+        $defaultParticipants = $household->utilitySplitParticipants();
+        $householdSideParticipants = array_values(array_filter(
+            $defaultParticipants,
+            fn (array $p) => (int) $p['user_id'] !== $partnerId,
+        ));
+        $firstHouseholdSideId = $householdSideParticipants !== []
+            ? (int) $householdSideParticipants[0]['user_id']
+            : null;
+
+        // Participant entries keyed by user key / pseudo key, in
+        // first-seen order with the default participants first.
+        $entries = [];
+        $ensureEntry = function (string $key) use (&$entries, $names): void {
+            if (! isset($entries[$key])) {
+                $entries[$key] = [
+                    'user_id' => self::keyUserId($key),
+                    'name' => self::keyName($key, $names),
+                    'share_total' => 0.0,
+                    'paid_total' => 0.0,
+                ];
+            }
+        };
+        foreach ($defaultParticipants as $participant) {
+            $ensureEntry(self::userKey((int) $participant['user_id']));
+        }
+
+        $breakdown = [];
+        $unpaidBills = [];
+        $partnerOwes = 0.0;
+        $householdOwes = 0.0;
         $householdPaidTotal = 0.0;
         $partnerPaidTotal = 0.0;
 
@@ -32,64 +103,272 @@ class UtilityBalanceService
                 continue;
             }
 
-            if (! $splitEnabled) {
-                continue;
-            }
-
             $s = $crypto->utilityResolved($bill, $household);
             $total = (float) ($s['total'] ?? 0);
-            // Resolved values are already generic; normalize again so
-            // legacy stored values can never slip through.
             $paidBy = UtilitySplit::normalizePaidBy(
                 isset($s['paid_by']) ? (string) $s['paid_by'] : null,
             );
             $splitRule = UtilitySplit::normalizeSplitRule(
                 isset($s['split_rule']) ? (string) $s['split_rule'] : null,
             );
+            $paidByUserId = isset($s['paidByUserId']) ? (int) $s['paidByUserId'] : null;
+            if ($paidByUserId !== null && $paidByUserId <= 0) {
+                $paidByUserId = null;
+            }
 
-            if ($paidBy === null) {
+            $payerKey = match (true) {
+                $paidByUserId !== null => self::userKey($paidByUserId),
+                $paidBy === UtilitySplit::PAID_BY_PARTNER => $partnerKey,
+                $paidBy === UtilitySplit::PAID_BY_HOUSEHOLD => $firstHouseholdSideId !== null
+                    ? self::userKey($firstHouseholdSideId)
+                    : self::HOUSEHOLD_KEY,
+                default => null,
+            };
+
+            $bearers = $this->bearers(
+                $s,
+                $total,
+                $splitRule,
+                $partnerKey,
+                $householdSideParticipants,
+            );
+
+            $item = [
+                'bill_id' => (int) $bill->id,
+                'name' => (string) ($s['type'] ?? ''),
+                'total' => round($total, 2),
+                'due_date' => $bill->due_date !== null ? (string) $bill->due_date : null,
+                'paid_by_user_id' => $payerKey !== null ? self::keyUserId($payerKey) : null,
+                'paid_by_name' => $payerKey !== null ? self::keyName($payerKey, $names) : null,
+                'split_rule' => $splitRule,
+                'shares' => array_map(fn (array $bearer) => [
+                    'user_id' => self::keyUserId($bearer['key']),
+                    'name' => self::keyName($bearer['key'], $names),
+                    'percent' => $bearer['percent'],
+                    'amount' => $bearer['amount'],
+                ], $bearers),
+            ];
+
+            if ($payerKey === null) {
+                $unpaidBills[] = $item;
                 continue;
             }
 
-            $householdPaid = $paidBy === UtilitySplit::PAID_BY_HOUSEHOLD;
-            $partnerPaid = $paidBy === UtilitySplit::PAID_BY_PARTNER;
-
-            if ($householdPaid) {
+            $ensureEntry($payerKey);
+            $entries[$payerKey]['paid_total'] += $total;
+            if ($payerKey === $partnerKey) {
+                $partnerPaidTotal += $total;
+            } else {
                 $householdPaidTotal += $total;
             }
-            if ($partnerPaid) {
-                $partnerPaidTotal += $total;
+
+            foreach ($bearers as $bearer) {
+                $ensureEntry($bearer['key']);
+                $entries[$bearer['key']]['share_total'] += $bearer['amount'];
+
+                // Legacy gross figures: what the partner owes the rest
+                // and what the rest owes the partner, before netting.
+                if ($bearer['key'] === $partnerKey && $payerKey !== $partnerKey) {
+                    $partnerOwes += $bearer['amount'];
+                }
+                if ($bearer['key'] !== $partnerKey && $payerKey === $partnerKey) {
+                    $householdOwes += $bearer['amount'];
+                }
             }
 
-            if ($splitRule === UtilitySplit::RULE_SHARED) {
-                // Per-bill ratio snapshot (legacy bills: 50%). The
-                // partner owes their share of a household-paid bill;
-                // the household owes its remainder share of a
-                // partner-paid bill. Shares sum to the total.
-                $partnerSharePercent = $s['partnerSharePercent'] ?? null;
-                if ($householdPaid) {
-                    $householdReceivable += UtilitySplit::partnerShare($total, $partnerSharePercent);
-                }
-                if ($partnerPaid) {
-                    $householdPayable += UtilitySplit::householdShare($total, $partnerSharePercent);
-                }
-            } elseif ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE) {
-                if ($partnerPaid) {
-                    $householdPayable += $total;
-                }
-            } elseif ($splitRule === UtilitySplit::RULE_PARTNER_PRIVATE) {
-                if ($householdPaid) {
-                    $householdReceivable += $total;
-                }
-            }
+            $breakdown[] = $item;
+        }
+
+        $participants = [];
+        foreach ($entries as $entry) {
+            $participants[] = [
+                'user_id' => $entry['user_id'],
+                'name' => $entry['name'],
+                'share_total' => round($entry['share_total'], 2),
+                'paid_total' => round($entry['paid_total'], 2),
+                'balance' => round($entry['paid_total'] - $entry['share_total'], 2),
+            ];
         }
 
         return [
-            'household_receivable' => round($householdReceivable, 2),
-            'household_payable' => round($householdPayable, 2),
+            'participants' => $participants,
+            'transfers' => self::transfers($participants),
+            'breakdown' => $breakdown,
+            'unpaid_bills' => $unpaidBills,
+            'partner_owes' => round($partnerOwes, 2),
+            'household_owes' => round($householdOwes, 2),
             'household_paid_total' => round($householdPaidTotal, 2),
             'partner_paid_total' => round($partnerPaidTotal, 2),
         ];
+    }
+
+    /**
+     * Who bears a bill's cost: [{key, percent, amount}] with amounts
+     * summing exactly to the total (rounding remainder on the largest
+     * share).
+     */
+    private function bearers(
+        array $s,
+        float $total,
+        string $splitRule,
+        string $partnerKey,
+        array $householdSideParticipants,
+    ): array {
+        $privateOwnerUserId = isset($s['privateOwnerUserId']) ? (int) $s['privateOwnerUserId'] : null;
+        if ($privateOwnerUserId !== null && $privateOwnerUserId > 0) {
+            return [[
+                'key' => self::userKey($privateOwnerUserId),
+                'percent' => 100,
+                'amount' => round($total, 2),
+            ]];
+        }
+
+        if ($splitRule === UtilitySplit::RULE_PARTNER_PRIVATE) {
+            return [[
+                'key' => $partnerKey,
+                'percent' => 100,
+                'amount' => round($total, 2),
+            ]];
+        }
+
+        if ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE) {
+            return $this->householdSideBearers($total, 100.0, $householdSideParticipants);
+        }
+
+        $splitParticipants = UtilitySplitParticipants::normalizeBill($s['splitParticipants'] ?? null);
+        if ($splitParticipants !== null) {
+            $bearers = array_map(fn (array $p) => [
+                'key' => self::userKey((int) $p['userId']),
+                'percent' => $p['percent'],
+                'amount' => round($total * (float) $p['percent'] / 100, 2),
+            ], $splitParticipants);
+
+            return self::fixRounding($bearers, $total);
+        }
+
+        // Legacy shared bill: partner share by the bill's ratio
+        // snapshot, remainder shared by the household-side participants
+        // in proportion to their percents (or the pseudo household).
+        $partnerSharePercent = $s['partnerSharePercent'] ?? null;
+        $partnerAmount = UtilitySplit::partnerShare($total, $partnerSharePercent);
+        $remainder = round($total - $partnerAmount, 2);
+        $partnerPercent = UtilitySplit::normalizePartnerSharePercent($partnerSharePercent);
+
+        return [
+            ...$this->householdSideBearers(
+                $remainder,
+                100 - (float) $partnerPercent,
+                $householdSideParticipants,
+            ),
+            [
+                'key' => $partnerKey,
+                'percent' => $partnerPercent,
+                'amount' => $partnerAmount,
+            ],
+        ];
+    }
+
+    /**
+     * Split an amount among the household-side participants in
+     * proportion to their default percents (equal when those are all
+     * zero), or to the pseudo household participant when there is no
+     * household-side person.
+     */
+    private function householdSideBearers(float $amount, float $percentTotal, array $householdSideParticipants): array
+    {
+        if ($householdSideParticipants === []) {
+            return [[
+                'key' => self::HOUSEHOLD_KEY,
+                'percent' => UtilitySplitParticipants::percent($percentTotal),
+                'amount' => round($amount, 2),
+            ]];
+        }
+
+        $weights = array_map(fn (array $p) => (float) $p['percent'], $householdSideParticipants);
+        $weightSum = array_sum($weights);
+        if ($weightSum <= 0) {
+            $weights = array_fill(0, count($weights), 1.0);
+            $weightSum = (float) count($weights);
+        }
+
+        $bearers = [];
+        foreach ($householdSideParticipants as $index => $participant) {
+            $fraction = $weights[$index] / $weightSum;
+            $bearers[] = [
+                'key' => self::userKey((int) $participant['user_id']),
+                'percent' => UtilitySplitParticipants::percent($percentTotal * $fraction),
+                'amount' => round($amount * $fraction, 2),
+            ];
+        }
+
+        return self::fixRounding($bearers, $amount);
+    }
+
+    /** Adjust the largest share so amounts sum exactly to the total. */
+    private static function fixRounding(array $bearers, float $total): array
+    {
+        if ($bearers === []) {
+            return $bearers;
+        }
+
+        $diff = round($total - array_sum(array_column($bearers, 'amount')), 2);
+        if ($diff != 0.0) {
+            $largest = 0;
+            foreach ($bearers as $index => $bearer) {
+                if ($bearer['amount'] > $bearers[$largest]['amount']) {
+                    $largest = $index;
+                }
+            }
+            $bearers[$largest]['amount'] = round($bearers[$largest]['amount'] + $diff, 2);
+        }
+
+        return $bearers;
+    }
+
+    /**
+     * Greedy minimal settling transfers: largest debtor pays largest
+     * creditor first. Computed in cents so amounts are exact.
+     */
+    private static function transfers(array $participants): array
+    {
+        $debtors = [];
+        $creditors = [];
+        foreach ($participants as $participant) {
+            $cents = (int) round($participant['balance'] * 100);
+            if ($cents < 0) {
+                $debtors[] = ['participant' => $participant, 'cents' => -$cents];
+            } elseif ($cents > 0) {
+                $creditors[] = ['participant' => $participant, 'cents' => $cents];
+            }
+        }
+        usort($debtors, fn (array $a, array $b) => $b['cents'] <=> $a['cents']);
+        usort($creditors, fn (array $a, array $b) => $b['cents'] <=> $a['cents']);
+
+        $transfers = [];
+        $d = 0;
+        $c = 0;
+        while ($d < count($debtors) && $c < count($creditors)) {
+            $cents = min($debtors[$d]['cents'], $creditors[$c]['cents']);
+            if ($cents > 0) {
+                $transfers[] = [
+                    'from_user_id' => $debtors[$d]['participant']['user_id'],
+                    'from_name' => $debtors[$d]['participant']['name'],
+                    'to_user_id' => $creditors[$c]['participant']['user_id'],
+                    'to_name' => $creditors[$c]['participant']['name'],
+                    'amount' => round($cents / 100, 2),
+                ];
+            }
+            $debtors[$d]['cents'] -= $cents;
+            $creditors[$c]['cents'] -= $cents;
+            if ($debtors[$d]['cents'] === 0) {
+                $d++;
+            }
+            if ($creditors[$c]['cents'] === 0) {
+                $c++;
+            }
+        }
+
+        return $transfers;
     }
 
     /**
@@ -102,42 +381,76 @@ class UtilityBalanceService
      */
     public function householdSideTotals(Collection $bills, Household $household, EncryptedRecordService $crypto): array
     {
-        $ledger = $this->absoluteLedger($bills, true, $household, $crypto);
+        $ledger = $this->multiLedger($bills, $household, $crypto);
 
         return [
-            'partner_owes' => $ledger['household_receivable'],
-            'household_owes' => $ledger['household_payable'],
-            'net_amount' => round($ledger['household_receivable'] - $ledger['household_payable'], 2),
+            'partner_owes' => $ledger['partner_owes'],
+            'household_owes' => $ledger['household_owes'],
+            'net_amount' => round($ledger['partner_owes'] - $ledger['household_owes'], 2),
         ];
     }
 
     public function compute(Collection $bills, User $viewer, bool $splitEnabled, Household $household, EncryptedRecordService $crypto): array
     {
-        $ledger = $this->absoluteLedger($bills, $splitEnabled, $household, $crypto);
+        if (! $splitEnabled) {
+            return [
+                'partner_owes_us' => 0.0,
+                'we_owe_partner' => 0.0,
+                'we_paid_total' => 0.0,
+                'partner_paid_total' => 0.0,
+                'net_balance' => 0.0,
+            ];
+        }
+
+        $ledger = $this->multiLedger($bills, $household, $crypto);
 
         $onHouseholdSide = $household->utility_split_partner_id === null
             || (int) $viewer->id !== (int) $household->utility_split_partner_id;
 
         if ($onHouseholdSide) {
-            $partnerOwesUs = $ledger['household_receivable'];
-            $weOwePartner = $ledger['household_payable'];
+            $partnerOwesUs = $ledger['partner_owes'];
+            $weOwePartner = $ledger['household_owes'];
             $wePaidTotal = $ledger['household_paid_total'];
             $partnerPaidTotal = $ledger['partner_paid_total'];
         } else {
-            $partnerOwesUs = $ledger['household_payable'];
-            $weOwePartner = $ledger['household_receivable'];
+            $partnerOwesUs = $ledger['household_owes'];
+            $weOwePartner = $ledger['partner_owes'];
             $wePaidTotal = $ledger['partner_paid_total'];
             $partnerPaidTotal = $ledger['household_paid_total'];
         }
-
-        $netBalance = round($partnerOwesUs - $weOwePartner, 2);
 
         return [
             'partner_owes_us' => round($partnerOwesUs, 2),
             'we_owe_partner' => round($weOwePartner, 2),
             'we_paid_total' => round($wePaidTotal, 2),
             'partner_paid_total' => round($partnerPaidTotal, 2),
-            'net_balance' => $netBalance,
+            'net_balance' => round($partnerOwesUs - $weOwePartner, 2),
         ];
+    }
+
+    private static function userKey(int $userId): string
+    {
+        return 'u'.$userId;
+    }
+
+    private static function keyUserId(string $key): ?int
+    {
+        return str_starts_with($key, 'u') ? (int) substr($key, 1) : null;
+    }
+
+    private static function keyName(string $key, array $names): string
+    {
+        return match ($key) {
+            self::HOUSEHOLD_KEY => 'Háztartás',
+            self::PARTNER_KEY => 'Partner',
+            default => $names[self::keyUserId($key)] ?? 'Ismeretlen tag',
+        };
+    }
+
+    private static function displayName(User $user): string
+    {
+        $name = trim(($user->first_name ?? '').' '.($user->last_name ?? ''));
+
+        return $name !== '' ? $name : (string) $user->username;
     }
 }

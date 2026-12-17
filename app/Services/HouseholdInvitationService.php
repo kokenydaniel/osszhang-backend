@@ -4,6 +4,7 @@ use App\Models\HouseholdInvitation;
 use App\Models\User;
 use App\Support\AccessControl;
 use App\Support\Username;
+use App\Support\UtilitySplitParticipants;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -71,6 +72,7 @@ class HouseholdInvitationService {
      if($partner && $partner->role==='partial') return;
    }
    $household->update(['utility_split_partner_id'=>$user->id,'utility_split_enabled'=>true]);
+   UtilitySplitParticipants::ensurePartialParticipant($household,$user);
  }
  private function findUsable(string $token): HouseholdInvitation { $inv=HouseholdInvitation::with(['household','inviter'])->where('token_hash',hash('sha256',$token))->first(); if(!$inv||!$inv->isUsable()) throw ValidationException::withMessages(['token'=>['A meghívó lejárt, visszavonták vagy már felhasználták.']]); return $inv; }
  private function present(HouseholdInvitation $i): array { return ['id'=>$i->id,'email'=>$i->email,'role'=>$i->role,'permissions'=>$i->permissions,'expires_at'=>$i->expires_at->toIso8601String(),'created_at'=>$i->created_at?->toIso8601String()]; }

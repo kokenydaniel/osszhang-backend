@@ -25,6 +25,7 @@ use App\Support\RentalSettings;
 use App\Support\PocketMoneySettings;
 use App\Support\SavingsSettings;
 use App\Support\UtilitiesSettings;
+use App\Support\UtilitySplitParticipants;
 use App\Support\UtilityTemplates;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -59,9 +60,40 @@ class HouseholdService
             }
         }
 
+        // Multi-participant default list: validated here (members,
+        // unique, percents summing to exactly 100). An empty list or
+        // null clears the stored list, back to the derived default.
+        $incomingSettings = is_array($request->utilities_settings) ? $request->utilities_settings : [];
+        $participantsSent = array_key_exists('split_participants', $incomingSettings);
+        $incomingParticipants = null;
+        if ($participantsSent) {
+            $rawParticipants = $incomingSettings['split_participants'];
+            if ($rawParticipants === null || $rawParticipants === []) {
+                $incomingParticipants = [];
+            } else {
+                $memberIds = User::query()
+                    ->where('household_id', $household->id)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+                $validated = UtilitySplitParticipants::validate($rawParticipants, $memberIds, 2);
+                if ($validated['error'] !== null) {
+                    throw new HttpResponseException(response()->json([
+                        'message' => $validated['error'],
+                        'errors' => ['utilities_settings.split_participants' => [$validated['error']]],
+                    ], 422));
+                }
+                $incomingParticipants = $validated['participants'];
+            }
+        }
+        $storedSettings = UtilitiesSettings::resolve($household->utilities_settings);
+        $storedParticipants = $storedSettings['split_participants'];
+        $effectiveParticipants = $participantsSent ? $incomingParticipants : $storedParticipants;
+
         // Turning the split on in this request needs a valid partner
-        // (sent now or already stored). Unrelated updates stay allowed
-        // for legacy households that are enabled without a partner.
+        // (sent now or already stored) or a participant list of at
+        // least two. Unrelated updates stay allowed for legacy
+        // households that are enabled without a partner.
         if ($request->has('utility_split_enabled') && $request->boolean('utility_split_enabled')) {
             $partnerId = $request->has('utility_split_partner_id')
                 ? $request->utility_split_partner_id
@@ -69,7 +101,7 @@ class HouseholdService
             $partner = $partnerId !== null
                 ? User::query()->where('household_id', $household->id)->find($partnerId)
                 : null;
-            if ($partner === null) {
+            if ($partner === null && count($effectiveParticipants) < 2) {
                 throw new HttpResponseException(response()->json([
                     'message' => 'A rezsi megosztáshoz válassz egy háztartási tagot partnernek.',
                     'errors' => ['utility_split_partner_id' => ['A rezsi megosztáshoz partner szükséges.']],
@@ -163,12 +195,106 @@ class HouseholdService
         if ($request->has('budget_settings')) {
             $data['budget_settings'] = BudgetSettings::resolve($request->budget_settings);
         }
-        if ($request->has('utilities_settings')) {
-            // Merge over the stored settings so a partial update (e.g.
-            // only partner_share_percent) keeps the other values.
+        // Keep the legacy partner fields in sync with the participant
+        // list: the partial-role participant is the partner, otherwise
+        // the chosen/stored partner when still a participant, otherwise
+        // the second participant. partner_share_percent mirrors that
+        // partner's percent.
+        $syncPartnerFor = function (array $participants) use ($household, $request): ?int {
+            if ($participants === []) {
+                return null;
+            }
+            $participantIds = array_map(fn (array $p) => (int) $p['user_id'], $participants);
+            $partial = User::query()
+                ->where('household_id', $household->id)
+                ->whereIn('id', $participantIds)
+                ->where('role', HouseholdRole::PARTIAL)
+                ->orderBy('id')
+                ->first();
+            if ($partial !== null) {
+                return (int) $partial->id;
+            }
+            $sentPartnerId = $request->has('utility_split_partner_id') && $request->utility_split_partner_id !== null
+                ? (int) $request->utility_split_partner_id
+                : null;
+            if ($sentPartnerId !== null && in_array($sentPartnerId, $participantIds, true)) {
+                return $sentPartnerId;
+            }
+            $storedPartnerId = $household->utility_split_partner_id !== null
+                ? (int) $household->utility_split_partner_id
+                : null;
+            if ($storedPartnerId !== null && in_array($storedPartnerId, $participantIds, true)) {
+                return $storedPartnerId;
+            }
+
+            return $participantIds[1] ?? $participantIds[0];
+        };
+
+        $settingsOverrides = [];
+        if ($participantsSent && $incomingParticipants !== []) {
+            $syncPartnerId = $syncPartnerFor($incomingParticipants);
+            $data['utility_split_partner_id'] = $syncPartnerId;
+            $settingsOverrides['split_participants'] = $incomingParticipants;
+            $settingsOverrides['partner_share_percent'] = UtilitySplitParticipants::percentFor(
+                $incomingParticipants,
+                $syncPartnerId,
+            );
+        } elseif (! $participantsSent && $storedParticipants !== []) {
+            $sentPartnerId = $request->has('utility_split_partner_id') && $request->utility_split_partner_id !== null
+                ? (int) $request->utility_split_partner_id
+                : null;
+            $enabling = $request->has('utility_split_enabled') && $request->boolean('utility_split_enabled');
+            if ($sentPartnerId !== null) {
+                // A newly chosen partner joins the participant list
+                // (with the partner percent) when not on it yet.
+                $participants = UtilitySplitParticipants::appendWithPercent(
+                    $storedParticipants,
+                    $sentPartnerId,
+                    $incomingSettings['partner_share_percent'] ?? $storedSettings['partner_share_percent'],
+                );
+                $settingsOverrides['split_participants'] = $participants;
+                $settingsOverrides['partner_share_percent'] = UtilitySplitParticipants::percentFor(
+                    $participants,
+                    $sentPartnerId,
+                );
+            } elseif ($enabling
+                && ! UtilitySplitParticipants::contains(
+                    $storedParticipants,
+                    $household->utility_split_partner_id !== null
+                        ? (int) $household->utility_split_partner_id
+                        : null,
+                )) {
+                $syncPartnerId = $syncPartnerFor($storedParticipants);
+                $data['utility_split_partner_id'] = $syncPartnerId;
+                $settingsOverrides['partner_share_percent'] = UtilitySplitParticipants::percentFor(
+                    $storedParticipants,
+                    $syncPartnerId,
+                );
+            } elseif (array_key_exists('partner_share_percent', $incomingSettings)
+                && is_numeric($incomingSettings['partner_share_percent'])) {
+                // Legacy ratio edit: move the partner's percent in the
+                // list and scale the other participants to match.
+                $partnerId = $household->utility_split_partner_id !== null
+                    ? (int) $household->utility_split_partner_id
+                    : null;
+                if (UtilitySplitParticipants::contains($storedParticipants, $partnerId)) {
+                    $settingsOverrides['split_participants'] = UtilitySplitParticipants::withParticipantPercent(
+                        $storedParticipants,
+                        $partnerId,
+                        (float) $incomingSettings['partner_share_percent'],
+                    );
+                }
+            }
+        }
+
+        if ($request->has('utilities_settings') || $settingsOverrides !== []) {
+            // Merge over the stored settings (not the resolved ones, so
+            // the derived participant default is never frozen into
+            // storage) so a partial update keeps the other values.
             $data['utilities_settings'] = UtilitiesSettings::resolve(array_merge(
-                $household->resolvedUtilitiesSettings(),
-                is_array($request->utilities_settings) ? $request->utilities_settings : [],
+                $storedSettings,
+                $incomingSettings,
+                $settingsOverrides,
             ));
         }
         if ($request->has('dashboard_settings')) {
@@ -341,6 +467,7 @@ class HouseholdService
                     'utility_split_partner_id' => $member->id,
                     'utility_split_enabled' => true,
                 ]);
+                UtilitySplitParticipants::ensurePartialParticipant($household, $member);
             } elseif ($previousRole === HouseholdRole::PARTIAL
                 && (int) $household->utility_split_partner_id === (int) $member->id) {
                 // No longer the partial partner: clear the partner and
@@ -402,6 +529,7 @@ class HouseholdService
                     'utility_split_partner_id' => $member->id,
                     'utility_split_enabled' => true,
                 ]);
+                UtilitySplitParticipants::ensurePartialParticipant($household, $member);
             }
 
             return $member;
@@ -454,6 +582,7 @@ class HouseholdService
         if ($household->utility_split_partner_id === $member->id) {
             $household->update(['utility_split_partner_id' => null]);
         }
+        UtilitySplitParticipants::removeParticipant($household, (int) $member->id);
 
         $removedName = trim($member->first_name.' '.$member->last_name) ?: $member->username;
         $removedId = $member->id;

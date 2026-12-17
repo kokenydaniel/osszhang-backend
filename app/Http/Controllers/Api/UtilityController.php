@@ -42,9 +42,14 @@ class UtilityController extends Controller
             'paidBy' => ['sometimes', 'nullable', Rule::in(UtilitySplit::acceptedPaidByValues())],
             'paidByUserId' => 'sometimes|nullable|integer',
             'partnerSharePercent' => 'sometimes|nullable|numeric|min:0|max:100',
+            'splitParticipants' => 'sometimes|nullable|array',
+            'splitParticipants.*.userId' => 'sometimes|nullable|integer',
+            'splitParticipants.*.user_id' => 'sometimes|nullable|integer',
+            'splitParticipants.*.percent' => 'sometimes|nullable|numeric|min:0|max:100',
+            'privateOwnerUserId' => 'sometimes|nullable|integer',
         ]);
 
-        $input = collect(['type', 'total', 'splitRule', 'paidBy', 'paidByUserId', 'partnerSharePercent', 'dueDate', 'paidDate'])
+        $input = collect(['type', 'total', 'splitRule', 'paidBy', 'paidByUserId', 'partnerSharePercent', 'splitParticipants', 'privateOwnerUserId', 'dueDate', 'paidDate'])
             ->filter(fn ($key) => $request->has($key))
             ->mapWithKeys(fn ($key) => [$key => $request->input($key)])
             ->all();

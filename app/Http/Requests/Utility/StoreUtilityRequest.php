@@ -29,6 +29,13 @@ class StoreUtilityRequest extends FormRequest
             // Partner share percent snapshot; absent/null means the
             // household default at creation time.
             'partnerSharePercent' => 'sometimes|nullable|numeric|min:0|max:100',
+            // Participant snapshot shape; membership/uniqueness/sum
+            // are validated in UtilityService with a clear message.
+            'splitParticipants' => 'sometimes|nullable|array',
+            'splitParticipants.*.userId' => 'sometimes|nullable|integer',
+            'splitParticipants.*.user_id' => 'sometimes|nullable|integer',
+            'splitParticipants.*.percent' => 'sometimes|nullable|numeric|min:0|max:100',
+            'privateOwnerUserId' => 'sometimes|nullable|integer',
             'paidDate' => 'nullable|date',
         ];
     }

@@ -13,6 +13,7 @@ use App\Services\TransactionSensitiveData;
 use App\Services\UtilityBalanceService;
 use App\Services\WalletProvisioningService;
 use App\Support\UtilitySplit;
+use App\Support\UtilitySplitParticipants;
 use Carbon\Carbon;
 
 class BudgetCashflowCalculator
@@ -180,6 +181,37 @@ class BudgetCashflowCalculator
 
         if (! $household->utility_split_enabled) {
             return $total;
+        }
+
+        // A private owner bears the whole bill; a participant snapshot
+        // bears by the viewer's own percent (not a participant: none).
+        $privateOwnerUserId = $resolved['privateOwnerUserId'] ?? null;
+        if ($privateOwnerUserId !== null) {
+            return (int) $privateOwnerUserId === (int) $user->id ? $total : 0.0;
+        }
+        $splitParticipants = UtilitySplitParticipants::normalizeBill($resolved['splitParticipants'] ?? null);
+        if ($splitRule === UtilitySplit::RULE_SHARED && $splitParticipants !== null) {
+            $percent = UtilitySplitParticipants::percentFor($splitParticipants, (int) $user->id, 'userId');
+
+            return $percent !== null ? round($total * (float) $percent / 100, 2) : 0.0;
+        }
+        if ($splitRule === UtilitySplit::RULE_HOUSEHOLD_PRIVATE && $splitParticipants !== null) {
+            // Household-side participants share it in proportion to
+            // their snapshot percents.
+            $partnerId = $household->utility_split_partner_id !== null
+                ? (int) $household->utility_split_partner_id
+                : null;
+            $householdSide = array_filter(
+                $splitParticipants,
+                fn (array $p) => (int) $p['userId'] !== $partnerId,
+            );
+            $weightSum = array_sum(array_map(fn (array $p) => (float) $p['percent'], $householdSide));
+            $percent = UtilitySplitParticipants::percentFor($splitParticipants, (int) $user->id, 'userId');
+            if ($percent === null || (int) $user->id === $partnerId || $weightSum <= 0) {
+                return 0.0;
+            }
+
+            return round($total * (float) $percent / $weightSum, 2);
         }
 
         $onHouseholdSide = $household->utility_split_partner_id === null

@@ -298,7 +298,7 @@ class SharingService
         return $balances;
     }
 
-    public function settlementsPayload(Household $household): array
+    public function settlementsPayload(Household $household, ?User $viewer = null): array
     {
         $names = User::query()
             ->where('household_id', $household->id)
@@ -328,7 +328,7 @@ class SharingService
             'balances' => $this->balances($household),
             'history' => $history,
             'sharing' => $this->resolve($household),
-            'utility_split' => $this->utilitySplitPayload($household),
+            'utility_split' => $this->utilitySplitPayload($household, $viewer),
         ];
     }
 
@@ -337,19 +337,37 @@ class SharingService
      * (always from the household side): a positive net_amount means the
      * partner owes the household, negative means the household owes the
      * partner. Months with a recorded UtilitySettlement are closed and
-     * excluded; months where nothing is owed yet are not listed.
-     *
-     * @return array{enabled: bool, partner: ?array{id: int, name: string},
-     *               partner_share_percent: int|float,
-     *               open_months: array<int, array{year: int, month: int,
-     *               net_amount: float, partner_owes: float, household_owes: float}>,
-     *               total_net_amount: float}
+     * excluded; months where nothing is owed yet are not listed. Each
+     * open month also carries the multi-participant balances, settling
+     * transfers and per-bill breakdown. A partial viewer only sees
+     * their own balance, transfers and shares.
      */
-    public function utilitySplitPayload(Household $household): array
+    public function utilitySplitPayload(Household $household, ?User $viewer = null): array
     {
         $partner = $household->utility_split_partner_id !== null
             ? User::query()->where('household_id', $household->id)->find($household->utility_split_partner_id)
             : null;
+
+        $names = User::query()
+            ->where('household_id', $household->id)
+            ->get()
+            ->mapWithKeys(fn (User $u) => [(int) $u->id => $this->displayName($u)])
+            ->all();
+
+        $participants = array_map(fn (array $p) => [
+            'user_id' => (int) $p['user_id'],
+            'name' => $names[(int) $p['user_id']] ?? '',
+            'percent' => $p['percent'],
+        ], $household->utilitySplitParticipants());
+
+        $participantCount = count($participants);
+        $isPartialViewer = $viewer !== null && $viewer->role === HouseholdRole::PARTIAL;
+        if ($isPartialViewer) {
+            $participants = array_values(array_filter(
+                $participants,
+                fn (array $p) => $p['user_id'] === (int) $viewer->id,
+            ));
+        }
 
         $payload = [
             'enabled' => (bool) $household->utility_split_enabled,
@@ -359,11 +377,15 @@ class SharingService
             // Household default ratio for new bills; each open month
             // is computed from the bills' own snapshots.
             'partner_share_percent' => $household->utilityPartnerSharePercent(),
+            'participants' => $participants,
             'open_months' => [],
             'total_net_amount' => 0.0,
         ];
 
-        if (! $payload['enabled'] || $partner === null) {
+        // Months are computed when the split is on and there is a
+        // partner or at least two participants; otherwise there is
+        // nothing to split.
+        if (! $payload['enabled'] || ($partner === null && $participantCount < 2)) {
             return $payload;
         }
 
@@ -385,24 +407,71 @@ class SharingService
                 continue;
             }
 
-            $totals = $this->utilityBalance->householdSideTotals($bills, $household, $this->crypto);
-            if ($totals['partner_owes'] == 0.0 && $totals['household_owes'] == 0.0) {
+            $ledger = $this->utilityBalance->multiLedger($bills, $household, $this->crypto);
+            if ($ledger['transfers'] === []
+                && $ledger['partner_owes'] == 0.0
+                && $ledger['household_owes'] == 0.0) {
                 continue;
             }
 
-            $payload['open_months'][] = [
+            $netAmount = round($ledger['partner_owes'] - $ledger['household_owes'], 2);
+            $month = [
                 'year' => (int) $m[1],
                 'month' => (int) $m[2],
-                'net_amount' => $totals['net_amount'],
-                'partner_owes' => $totals['partner_owes'],
-                'household_owes' => $totals['household_owes'],
+                'net_amount' => $netAmount,
+                'partner_owes' => $ledger['partner_owes'],
+                'household_owes' => $ledger['household_owes'],
+                'participant_balances' => $ledger['participants'],
+                'transfers' => $ledger['transfers'],
+                'breakdown' => $ledger['breakdown'],
+                'unpaid_bills' => $ledger['unpaid_bills'],
             ];
-            $totalNet += $totals['net_amount'];
+
+            if ($isPartialViewer) {
+                $month = $this->filterMonthForPartialViewer($month, (int) $viewer->id);
+            }
+
+            $payload['open_months'][] = $month;
+            $totalNet += $netAmount;
         }
 
         $payload['total_net_amount'] = round($totalNet, 2);
 
         return $payload;
+    }
+
+    /**
+     * A partial member only sees their own utility position: their
+     * balance row, transfers involving them, and their own share of
+     * each bill they paid or share in.
+     */
+    private function filterMonthForPartialViewer(array $month, int $viewerId): array
+    {
+        $month['participant_balances'] = array_values(array_filter(
+            $month['participant_balances'],
+            fn (array $p) => $p['user_id'] === $viewerId,
+        ));
+        $month['transfers'] = array_values(array_filter(
+            $month['transfers'],
+            fn (array $t) => $t['from_user_id'] === $viewerId || $t['to_user_id'] === $viewerId,
+        ));
+
+        foreach (['breakdown', 'unpaid_bills'] as $key) {
+            $items = [];
+            foreach ($month[$key] as $item) {
+                $ownShares = array_values(array_filter(
+                    $item['shares'],
+                    fn (array $share) => $share['user_id'] === $viewerId,
+                ));
+                if ($item['paid_by_user_id'] === $viewerId || $ownShares !== []) {
+                    $item['shares'] = $ownShares;
+                    $items[] = $item;
+                }
+            }
+            $month[$key] = $items;
+        }
+
+        return $month;
     }
 
     /** Record a settlement payment (not a transaction). */
