@@ -166,6 +166,74 @@ class UtilityMultiParticipantTest extends TestCase
         $this->assertSame(70, $settings['partner_share_percent']);
     }
 
+    public function test_member_outside_participant_list_never_appears_in_balances(): void
+    {
+        // Settings participants: Anna + Csilla (partial partner) 50/50.
+        // Bence is a full member outside the list: paying a bill or
+        // owning a private cost must not add him to the settlement;
+        // both count for Anna, the household-side participant, while
+        // the breakdown still names him as the actual payer.
+        $household = $this->makeHousehold();
+        $anna = $this->makeUser($household, [
+            'first_name' => 'Anna', 'last_name' => 'Teszt', 'role' => 'admin',
+        ]);
+        $bence = $this->makeUser($household, [
+            'first_name' => 'Bence', 'last_name' => 'Teszt', 'role' => 'editor',
+        ]);
+        $csilla = $this->makeUser($household, [
+            'first_name' => 'Csilla', 'last_name' => 'Teszt',
+            'role' => 'partial', 'permissions' => ['utilities'],
+        ]);
+        Sanctum::actingAs($anna);
+
+        $this->putJson('/api/household', [
+            'utility_split_enabled' => true,
+            'utilities_settings' => [
+                'split_participants' => [
+                    ['user_id' => $anna->id, 'percent' => 50],
+                    ['user_id' => $csilla->id, 'percent' => 50],
+                ],
+            ],
+        ])->assertOk();
+
+        $this->createBill(['type' => 'Gáz', 'total' => 10000, 'paidByUserId' => $bence->id]);
+        $this->createBill([
+            'type' => 'Saját kuka', 'total' => 3267,
+            'paidByUserId' => $anna->id, 'splitRule' => 'household-private',
+            'privateOwnerUserId' => $bence->id,
+        ]);
+        $this->createBill(['type' => 'Biztosítás', 'total' => 6000, 'paidByUserId' => $csilla->id]);
+
+        $split = $this->utilitySplit();
+        $this->assertSame(
+            [$anna->id, $csilla->id],
+            array_column($split['participants'], 'user_id'),
+        );
+
+        $month = $split['open_months'][0];
+        $this->assertSame(
+            [$anna->id, $csilla->id],
+            array_column($month['participant_balances'], 'user_id'),
+        );
+        $this->assertSame(2000.0, (float) $this->balanceFor($month, $anna->id)['balance']);
+        $this->assertSame(-2000.0, (float) $this->balanceFor($month, $csilla->id)['balance']);
+
+        $gas = collect($month['breakdown'])->firstWhere('name', 'Gáz');
+        $this->assertSame($bence->id, $gas['paid_by_user_id']);
+        $this->assertSame([$anna->id], $gas['credited_to_user_ids']);
+
+        $private = collect($month['breakdown'])->firstWhere('name', 'Saját kuka');
+        $this->assertSame(
+            [['user_id' => $anna->id, 'name' => 'Anna Teszt', 'percent' => 100, 'amount' => 3267.0]],
+            array_map(fn (array $s) => [
+                'user_id' => $s['user_id'],
+                'name' => $s['name'],
+                'percent' => $s['percent'],
+                'amount' => (float) $s['amount'],
+            ], $private['shares']),
+        );
+    }
+
     public function test_bill_snapshot_override_balances_and_transfers(): void
     {
         [, $anna, $bence, $csilla] = $this->householdWithThreeMembers();

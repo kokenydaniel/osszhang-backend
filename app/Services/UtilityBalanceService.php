@@ -19,6 +19,14 @@ use Illuminate\Support\Collection;
  * Balances net paid against borne shares; transfers settle them with
  * the fewest payments. The legacy two-side totals are derived from the
  * same ledger, so old data produces exactly the old numbers.
+ *
+ * The configured default participant list is the single source of who
+ * takes part (mirrors the frontend): a full member outside the list
+ * who paid a bill is credited to the household-side participants, so
+ * paying never silently adds a settlement participant who is not in
+ * Settings. The breakdown still names the actual payer. Only an
+ * explicit per-bill snapshot or private owner can bring another
+ * person into the balances.
  */
 class UtilityBalanceService
 {
@@ -54,10 +62,14 @@ class UtilityBalanceService
      */
     public function multiLedger(Collection $bills, Household $household, EncryptedRecordService $crypto): array
     {
-        $names = User::query()
+        $members = User::query()
             ->where('household_id', $household->id)
-            ->get()
+            ->get();
+        $names = $members
             ->mapWithKeys(fn (User $u) => [(int) $u->id => self::displayName($u)])
+            ->all();
+        $roles = $members
+            ->mapWithKeys(fn (User $u) => [(int) $u->id => (string) $u->role])
             ->all();
 
         $partnerId = $household->utility_split_partner_id !== null
@@ -68,8 +80,13 @@ class UtilityBalanceService
         $defaultParticipants = $household->utilitySplitParticipants();
         $householdSideParticipants = array_values(array_filter(
             $defaultParticipants,
-            fn (array $p) => (int) $p['user_id'] !== $partnerId,
+            fn (array $p) => (int) $p['user_id'] !== $partnerId
+                && ($roles[(int) $p['user_id']] ?? null) !== 'partial',
         ));
+        $participantIds = array_map(
+            fn (array $p) => (int) $p['user_id'],
+            $defaultParticipants,
+        );
         $firstHouseholdSideId = $householdSideParticipants !== []
             ? (int) $householdSideParticipants[0]['user_id']
             : null;
@@ -125,12 +142,48 @@ class UtilityBalanceService
                 default => null,
             };
 
+            // Who the payment is credited to in the balances. The
+            // configured participant list is the single source: a
+            // payer in it (or the partner / a partial participant) is
+            // credited personally; a full member outside the list is
+            // credited over the household-side participants, exactly
+            // like a legacy household-side payment.
+            $credits = [];
+            if ($payerKey !== null) {
+                $payerTakesPart = $paidByUserId !== null && (
+                    in_array($paidByUserId, $participantIds, true)
+                    || $paidByUserId === $partnerId
+                    || ($roles[$paidByUserId] ?? null) === 'partial'
+                );
+                if ($paidByUserId !== null && $payerTakesPart) {
+                    $credits = [['key' => $payerKey, 'amount' => $total]];
+                } elseif ($paidByUserId === null && $paidBy === UtilitySplit::PAID_BY_PARTNER) {
+                    $credits = [['key' => $partnerKey, 'amount' => $total]];
+                } elseif ($householdSideParticipants !== []) {
+                    $credits = array_map(
+                        fn (array $bearer) => [
+                            'key' => $bearer['key'],
+                            'amount' => $bearer['amount'],
+                        ],
+                        $this->householdSideBearers($total, 100.0, $householdSideParticipants),
+                    );
+                } else {
+                    $credits = [['key' => $payerKey, 'amount' => $total]];
+                }
+            }
+            $payerIsPartner = $paidByUserId !== null
+                ? $paidByUserId === $partnerId
+                : $paidBy === UtilitySplit::PAID_BY_PARTNER;
+
             $bearers = $this->bearers(
                 $s,
                 $total,
                 $splitRule,
                 $partnerKey,
                 $householdSideParticipants,
+                $participantIds,
+                $partnerId,
+                $roles,
             );
 
             $item = [
@@ -140,6 +193,10 @@ class UtilityBalanceService
                 'due_date' => $bill->due_date !== null ? (string) $bill->due_date : null,
                 'paid_by_user_id' => $payerKey !== null ? self::keyUserId($payerKey) : null,
                 'paid_by_name' => $payerKey !== null ? self::keyName($payerKey, $names) : null,
+                'credited_to_user_ids' => array_values(array_filter(array_map(
+                    fn (array $credit) => self::keyUserId($credit['key']),
+                    $credits,
+                ), fn (?int $id) => $id !== null)),
                 'split_rule' => $splitRule,
                 'shares' => array_map(fn (array $bearer) => [
                     'user_id' => self::keyUserId($bearer['key']),
@@ -154,9 +211,11 @@ class UtilityBalanceService
                 continue;
             }
 
-            $ensureEntry($payerKey);
-            $entries[$payerKey]['paid_total'] += $total;
-            if ($payerKey === $partnerKey) {
+            foreach ($credits as $credit) {
+                $ensureEntry($credit['key']);
+                $entries[$credit['key']]['paid_total'] += $credit['amount'];
+            }
+            if ($payerIsPartner) {
                 $partnerPaidTotal += $total;
             } else {
                 $householdPaidTotal += $total;
@@ -168,10 +227,10 @@ class UtilityBalanceService
 
                 // Legacy gross figures: what the partner owes the rest
                 // and what the rest owes the partner, before netting.
-                if ($bearer['key'] === $partnerKey && $payerKey !== $partnerKey) {
+                if ($bearer['key'] === $partnerKey && ! $payerIsPartner) {
                     $partnerOwes += $bearer['amount'];
                 }
-                if ($bearer['key'] !== $partnerKey && $payerKey === $partnerKey) {
+                if ($bearer['key'] !== $partnerKey && $payerIsPartner) {
                     $householdOwes += $bearer['amount'];
                 }
             }
@@ -213,9 +272,30 @@ class UtilityBalanceService
         string $splitRule,
         string $partnerKey,
         array $householdSideParticipants,
+        array $participantIds = [],
+        ?int $partnerId = null,
+        array $roles = [],
     ): array {
         $privateOwnerUserId = isset($s['privateOwnerUserId']) ? (int) $s['privateOwnerUserId'] : null;
         if ($privateOwnerUserId !== null && $privateOwnerUserId > 0) {
+            $ownerTakesPart = in_array($privateOwnerUserId, $participantIds, true)
+                || $privateOwnerUserId === $partnerId
+                || ($roles[$privateOwnerUserId] ?? null) === 'partial';
+            if ($ownerTakesPart) {
+                return [[
+                    'key' => self::userKey($privateOwnerUserId),
+                    'percent' => 100,
+                    'amount' => round($total, 2),
+                ]];
+            }
+            // A private owner who is a full member outside the
+            // participant list: the household-side participants bear
+            // it, so the owner shown and the settlement participants
+            // always agree (mirrors the frontend).
+            if ($householdSideParticipants !== []) {
+                return $this->householdSideBearers($total, 100.0, $householdSideParticipants);
+            }
+
             return [[
                 'key' => self::userKey($privateOwnerUserId),
                 'percent' => 100,
