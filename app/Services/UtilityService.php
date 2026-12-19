@@ -921,19 +921,37 @@ class UtilityService
         $toClone = Utility::where('household_id', $householdId)
             ->where('due_date', 'like', $prevMonthStr.'%')
             ->get()
-            ->filter(fn (Utility $u) => ! UtilityBalanceService::isLegacySettlementBill($u, $household, $this->crypto));
+            ->filter(fn (Utility $u) => ! UtilityBalanceService::isLegacySettlementBill($u, $household, $this->crypto)
+                && ! UtilityBalanceService::isInternetBill($u, $household, $this->crypto));
 
+        $targetBills = Utility::where('household_id', $householdId)
+            ->where('due_date', 'like', $targetMonthStr.'%')
+            ->get();
+        $identity = function (Utility $u) use ($household): string {
+            $resolved = $this->crypto->utilityResolved($u, $household);
+            $owner = $resolved['privateOwnerParticipant']['id'] ?? $resolved['privateOwnerUserId'] ?? '';
+            return implode('|', [
+                (string) ($u->utility_service_id ?? ''),
+                (string) ($u->meter_id ?? ''),
+                mb_strtolower(trim((string) ($resolved['type'] ?? ''))),
+                (string) $owner,
+                (string) ($resolved['split_rule'] ?? ''),
+            ]);
+        };
+        $targetCounts = [];
+        foreach ($targetBills as $targetBill) {
+            $key = $identity($targetBill);
+            $targetCounts[$key] = ($targetCounts[$key] ?? 0) + 1;
+        }
+        $sourceCounts = [];
         $created = 0;
         foreach ($toClone as $bill) {
             $newDate = MonthDates::shiftToMonth($bill->due_date, $year, $month);
             $source = $this->crypto->utilityResolved($bill, $household);
 
-            $exists = Utility::where('household_id', $householdId)
-                ->where('due_date', 'like', $targetMonthStr.'%')
-                ->get()
-                ->contains(fn (Utility $u) => ($this->crypto->utilityResolved($u, $household)['type'] ?? '') === ($source['type'] ?? ''));
-
-            if ($exists) {
+            $key = $identity($bill);
+            $sourceCounts[$key] = ($sourceCounts[$key] ?? 0) + 1;
+            if (($targetCounts[$key] ?? 0) >= $sourceCounts[$key]) {
                 continue;
             }
 
