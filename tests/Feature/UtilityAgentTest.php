@@ -272,6 +272,31 @@ class UtilityAgentTest extends TestCase
         $this->assertNull($cloned['documentExtractionId']);
     }
 
+    public function test_clone_keeps_same_name_contracts_separate_and_skips_internet(): void
+    {
+        $this->householdWithEditor();
+        $home = $this->createService(['name' => 'Villany', 'serviceType' => 'electricity', 'propertyLabel' => 'Otthon']);
+        $holiday = $this->createService(['name' => 'Villany', 'serviceType' => 'electricity', 'propertyLabel' => 'Nyaraló']);
+        $this->createBill(['type' => 'Villany', 'serviceId' => $home['id'], 'dueDate' => '2026-11-15']);
+        $this->createBill(['type' => 'Villany', 'serviceId' => $holiday['id'], 'dueDate' => '2026-11-15']);
+        $this->createBill(['type' => 'Internet', 'dueDate' => '2026-11-15']);
+
+        $this->postJson('/api/utilities/clone', ['month' => 12, 'year' => 2026])->assertOk();
+        $december = collect($this->getJson('/api/utilities')->assertOk()->json('bills'))
+            ->where('dueDate', '2026-12-15')->values();
+        $this->assertCount(2, $december);
+        $this->assertSame([$home['id'], $holiday['id']], $december->pluck('serviceId')->sort()->values()->all());
+        $this->assertFalse($december->contains('type', 'Internet'));
+    }
+
+    public function test_internet_service_is_excluded_from_agent_overview(): void
+    {
+        $this->householdWithEditor();
+        $this->createService(['name' => 'Internet', 'serviceType' => 'other', 'propertyLabel' => 'Otthon']);
+        $overview = $this->getJson('/api/utilities/agent/overview')->assertOk()->json();
+        $this->assertSame([], $overview['services'] ?? []);
+    }
+
     public function test_legacy_bill_and_meter_read_with_null_unified_fields(): void
     {
         [$household] = $this->householdWithEditor();

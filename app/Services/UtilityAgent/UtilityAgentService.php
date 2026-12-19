@@ -149,6 +149,9 @@ class UtilityAgentService
 
         foreach ($serviceRecords as $record) {
             $fields = $this->services->fields($record, $household);
+            if (preg_match('/internet|wi-?fi|szélessáv|szelessav/iu', (string) ($fields['name'] ?? '')) === 1) {
+                continue;
+            }
             $serviceBills = $billsByService[$record->id] ?? [];
             $visibleCount = $visibleBillIds === null
                 ? count($serviceBills)

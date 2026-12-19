@@ -54,6 +54,16 @@ class UtilityBalanceService
     /** Pseudo participant for the partner side when no partner is set. */
     private const PARTNER_KEY = 'partner';
 
+    public static function isInternetBill(Utility $utility, ?Household $household = null, ?EncryptedRecordService $crypto = null): bool
+    {
+        $type = $utility->type;
+        if ($household && $crypto) {
+            $type = (string) ($crypto->utilityResolved($utility, $household)['type'] ?? $type);
+        }
+
+        return preg_match('/internet|wi-?fi|szélessáv|szelessav/iu', $type) === 1;
+    }
+
     public static function isLegacySettlementBill(Utility $utility, ?Household $household = null, ?EncryptedRecordService $crypto = null): bool
     {
         $type = $utility->type;
@@ -151,7 +161,7 @@ class UtilityBalanceService
         $partnerPaidTotal = 0.0;
 
         foreach ($bills as $bill) {
-            if (self::isLegacySettlementBill($bill, $household, $crypto)) {
+            if (self::isLegacySettlementBill($bill, $household, $crypto) || self::isInternetBill($bill, $household, $crypto)) {
                 continue;
             }
 
