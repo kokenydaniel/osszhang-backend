@@ -32,7 +32,19 @@ use Illuminate\Support\Collection;
  * payer who belongs to a group is credited to the group, a private
  * cost owned by a group member is borne by the group, and transfers
  * name the group (user ids null). Participant ids are 'u<userId>'
- * for a person and the stable group id for a group.
+ * for a person and the stable group id for a group. A bill snapshot
+ * naming a group member separately (recorded before the group
+ * existed, or a private cost snapshotted as that person) is
+ * canonicalized onto the group, so a group member never appears as
+ * an extra participant row; only a snapshot participant with no
+ * configured counterpart stays separate, as configured then.
+ *
+ * Shares are allocated in cents by largest remainder (floor each
+ * exact share, hand the remaining cents to the largest fractional
+ * remainders, ties in participant order), so the shares of a bill
+ * always sum exactly to its total and an exact half of an odd total
+ * stays an exact half instead of rounding up per bill. Balances
+ * therefore sum to zero and the transfers match them exactly.
  */
 class UtilityBalanceService
 {
@@ -84,6 +96,17 @@ class UtilityBalanceService
         $partnerKey = $partnerId !== null ? self::userKey($partnerId) : self::PARTNER_KEY;
 
         $defaultParticipants = $household->utilitySplitParticipants();
+        // The partner side as a participant: the partner personally,
+        // or their group when the partner belongs to a configured
+        // group — a group member never gets a separate row.
+        $partnerEntry = UtilitySplitParticipants::entryForMember($defaultParticipants, $partnerId);
+        $partnerBearer = $partnerEntry !== null
+            && UtilitySplitParticipants::isGroup($partnerEntry)
+            ? [
+                'key' => UtilitySplitParticipants::participantId($partnerEntry),
+                'meta' => self::entryMeta($partnerEntry, $names),
+            ]
+            : ['key' => $partnerKey, 'meta' => self::keyMeta($partnerKey, $names)];
         // Household side: default participants that neither contain
         // the partner nor are a partial person. A group on the
         // household side counts as one participant.
@@ -200,8 +223,8 @@ class UtilityBalanceService
                     $credits = [['key' => $key, 'meta' => self::keyMeta($key, $names), 'amount' => $total]];
                 } elseif ($paidByUserId === null && $paidBy === UtilitySplit::PAID_BY_PARTNER) {
                     $credits = [[
-                        'key' => $partnerKey,
-                        'meta' => self::keyMeta($partnerKey, $names),
+                        'key' => $partnerBearer['key'],
+                        'meta' => $partnerBearer['meta'],
                         'amount' => $total,
                     ]];
                 } elseif ($householdSideParticipants !== []) {
@@ -218,15 +241,20 @@ class UtilityBalanceService
                     $credits = [['key' => $key, 'meta' => self::keyMeta($key, $names), 'amount' => $total]];
                 }
             }
-            $payerIsPartner = $paidByUserId !== null
-                ? $paidByUserId === $partnerId
-                : $paidBy === UtilitySplit::PAID_BY_PARTNER;
+            // The partner side paid when the payment was credited to
+            // the partner participant (the partner personally, or
+            // their group).
+            $payerIsPartner = $hasPayer && in_array(
+                $partnerBearer['key'],
+                array_column($credits, 'key'),
+                true,
+            );
 
             $bearers = $this->bearers(
                 $s,
                 $total,
                 $splitRule,
-                $partnerKey,
+                $partnerBearer,
                 $householdSideParticipants,
                 $defaultParticipants,
                 $partnerId,
@@ -282,10 +310,10 @@ class UtilityBalanceService
 
                 // Legacy gross figures: what the partner owes the rest
                 // and what the rest owes the partner, before netting.
-                if ($bearer['key'] === $partnerKey && ! $payerIsPartner) {
+                if ($bearer['key'] === $partnerBearer['key'] && ! $payerIsPartner) {
                     $partnerOwes += $bearer['amount'];
                 }
-                if ($bearer['key'] !== $partnerKey && $payerIsPartner) {
+                if ($bearer['key'] !== $partnerBearer['key'] && $payerIsPartner) {
                     $householdOwes += $bearer['amount'];
                 }
             }
@@ -321,23 +349,31 @@ class UtilityBalanceService
 
     /**
      * Who bears a bill's cost: [{key, meta, percent, amount}] with
-     * amounts summing exactly to the total (rounding remainder on the
-     * largest share). A group bears as one entry.
+     * amounts summing exactly to the total (largest-remainder
+     * allocation in cents). A group bears as one entry, and a group
+     * member named separately in a snapshot bears through the group.
+     *
+     * @param  array{key: string, meta: array<string, mixed>}  $partnerBearer
      */
     private function bearers(
         array $s,
         float $total,
         string $splitRule,
-        string $partnerKey,
+        array $partnerBearer,
         array $householdSideParticipants,
         array $defaultParticipants = [],
         ?int $partnerId = null,
         array $roles = [],
         array $names = [],
     ): array {
-        // Private cost borne by a group snapshot: the group bears all.
-        $privateGroup = UtilitySplitParticipants::normalizePrivateOwnerParticipant(
-            $s['privateOwnerParticipant'] ?? null,
+        // Private cost borne by a group snapshot: the group bears
+        // all, canonicalized onto the configured group when the
+        // snapshot group overlaps it.
+        $privateGroup = UtilitySplitParticipants::canonicalizePrivateOwnerParticipant(
+            UtilitySplitParticipants::normalizePrivateOwnerParticipant(
+                $s['privateOwnerParticipant'] ?? null,
+            ),
+            $defaultParticipants,
         );
         if ($privateGroup !== null) {
             $entry = [...$privateGroup, 'percent' => 100];
@@ -396,8 +432,8 @@ class UtilityBalanceService
 
         if ($splitRule === UtilitySplit::RULE_PARTNER_PRIVATE) {
             return [[
-                'key' => $partnerKey,
-                'meta' => self::keyMeta($partnerKey, $names),
+                'key' => $partnerBearer['key'],
+                'meta' => $partnerBearer['meta'],
                 'percent' => 100,
                 'amount' => round($total, 2),
             ]];
@@ -407,16 +443,19 @@ class UtilityBalanceService
             return $this->householdSideBearers($total, 100.0, $householdSideParticipants, $names);
         }
 
-        $splitParticipants = UtilitySplitParticipants::normalizeBill($s['splitParticipants'] ?? null);
+        $splitParticipants = UtilitySplitParticipants::canonicalizeBillParticipants(
+            UtilitySplitParticipants::normalizeBill($s['splitParticipants'] ?? null),
+            $defaultParticipants,
+        );
         if ($splitParticipants !== null) {
             $bearers = array_map(fn (array $p) => [
                 'key' => UtilitySplitParticipants::participantId($p),
                 'meta' => self::entryMeta($p, $names),
                 'percent' => $p['percent'],
-                'amount' => round($total * (float) $p['percent'] / 100, 2),
+                'exact' => $total * (float) $p['percent'] / 100,
             ], $splitParticipants);
 
-            return self::fixRounding($bearers, $total);
+            return self::allocateAmounts($bearers, $total);
         }
 
         // Legacy shared bill: partner share by the bill's ratio
@@ -428,25 +467,28 @@ class UtilityBalanceService
         if ($partnerId === null && UtilitySplitParticipants::hasGroup($defaultParticipants)) {
             return $this->householdSideBearers($total, 100.0, $householdSideParticipants, $names);
         }
-        $partnerSharePercent = $s['partnerSharePercent'] ?? null;
-        $partnerAmount = UtilitySplit::partnerShare($total, $partnerSharePercent);
-        $remainder = round($total - $partnerAmount, 2);
-        $partnerPercent = UtilitySplit::normalizePartnerSharePercent($partnerSharePercent);
+        $partnerPercent = UtilitySplit::normalizePartnerSharePercent(
+            $s['partnerSharePercent'] ?? null,
+        );
+        $householdPercent = 100 - (float) $partnerPercent;
 
-        return [
-            ...$this->householdSideBearers(
-                $remainder,
-                100 - (float) $partnerPercent,
+        // One allocation over every bearer, so the partner share and
+        // the household-side shares together sum exactly to the
+        // total (an exact half of an odd total stays an exact half).
+        return self::allocateAmounts([
+            ...$this->householdSideExactBearers(
+                $total * $householdPercent / 100,
+                $householdPercent,
                 $householdSideParticipants,
                 $names,
             ),
             [
-                'key' => $partnerKey,
-                'meta' => self::keyMeta($partnerKey, $names),
+                'key' => $partnerBearer['key'],
+                'meta' => $partnerBearer['meta'],
                 'percent' => $partnerPercent,
-                'amount' => $partnerAmount,
+                'exact' => $total * (float) $partnerPercent / 100,
             ],
-        ];
+        ], $total);
     }
 
     /**
@@ -457,12 +499,24 @@ class UtilityBalanceService
      */
     private function householdSideBearers(float $amount, float $percentTotal, array $householdSideParticipants, array $names = []): array
     {
+        return self::allocateAmounts(
+            $this->householdSideExactBearers($amount, $percentTotal, $householdSideParticipants, $names),
+            $amount,
+        );
+    }
+
+    /**
+     * Household-side bearers with their exact (unrounded) shares, for
+     * allocateAmounts() to turn into cent amounts.
+     */
+    private function householdSideExactBearers(float $amount, float $percentTotal, array $householdSideParticipants, array $names = []): array
+    {
         if ($householdSideParticipants === []) {
             return [[
                 'key' => self::HOUSEHOLD_KEY,
                 'meta' => self::keyMeta(self::HOUSEHOLD_KEY, $names),
                 'percent' => UtilitySplitParticipants::percent($percentTotal),
-                'amount' => round($amount, 2),
+                'exact' => $amount,
             ]];
         }
 
@@ -480,32 +534,72 @@ class UtilityBalanceService
                 'key' => UtilitySplitParticipants::participantId($participant),
                 'meta' => self::entryMeta($participant, $names),
                 'percent' => UtilitySplitParticipants::percent($percentTotal * $fraction),
-                'amount' => round($amount * $fraction, 2),
+                'exact' => $amount * $fraction,
             ];
         }
 
-        return self::fixRounding($bearers, $amount);
+        return $bearers;
     }
 
-    /** Adjust the largest share so amounts sum exactly to the total. */
-    private static function fixRounding(array $bearers, float $total): array
+    /**
+     * Largest-remainder allocation in cents: floor every exact share
+     * to the cent, then hand the remaining cents one each to the
+     * largest fractional remainders (ties in bearer order, so the
+     * result is deterministic). Amounts sum exactly to the total;
+     * no share is rounded up on its own, so exact halves of odd
+     * totals stay exact halves and balances net to zero.
+     */
+    private static function allocateAmounts(array $bearers, float $total): array
     {
         if ($bearers === []) {
             return $bearers;
         }
 
-        $diff = round($total - array_sum(array_column($bearers, 'amount')), 2);
-        if ($diff != 0.0) {
-            $largest = 0;
-            foreach ($bearers as $index => $bearer) {
-                if ($bearer['amount'] > $bearers[$largest]['amount']) {
-                    $largest = $index;
-                }
-            }
-            $bearers[$largest]['amount'] = round($bearers[$largest]['amount'] + $diff, 2);
+        $sign = $total < 0 ? -1 : 1;
+        $totalCents = (int) round(abs($total) * 100);
+
+        $floors = [];
+        $fractions = [];
+        foreach ($bearers as $index => $bearer) {
+            $exactCents = abs((float) $bearer['exact']) * 100;
+            // Nudge float noise (667249.9999999 for an exact half)
+            // back onto the cent it represents.
+            $floors[$index] = (int) floor($exactCents + 1e-6);
+            $fractions[$index] = $exactCents - $floors[$index];
         }
 
-        return $bearers;
+        $cents = $floors;
+        $remainder = $totalCents - array_sum($floors);
+        $order = array_keys($bearers);
+        // Largest fractional remainder first; ties keep bearer order.
+        usort($order, fn (int $a, int $b) => ($fractions[$b] <=> $fractions[$a]) ?: ($a <=> $b));
+        $i = 0;
+        while ($remainder > 0) {
+            $cents[$order[$i % count($order)]]++;
+            $remainder--;
+            $i++;
+        }
+        // Exact shares summing above the total (percent rounding):
+        // take cents back from the smallest fractional remainders.
+        $i = 0;
+        while ($remainder < 0) {
+            $index = $order[count($order) - 1 - ($i % count($order))];
+            if ($cents[$index] > 0) {
+                $cents[$index]--;
+                $remainder++;
+            }
+            $i++;
+            if ($i > 10000) {
+                break;
+            }
+        }
+
+        foreach ($bearers as $index => $bearer) {
+            unset($bearers[$index]['exact']);
+            $bearers[$index]['amount'] = $sign * $cents[$index] / 100;
+        }
+
+        return array_values($bearers);
     }
 
     /**

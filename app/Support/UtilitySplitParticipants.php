@@ -72,6 +72,124 @@ class UtilitySplitParticipants
     }
 
     /**
+     * Canonicalize a bill snapshot against the configured default
+     * participants, which are the single source of who takes part.
+     * A snapshot person who now belongs to a configured group (for
+     * example a bill recorded before the group existed, or a private
+     * cost snapshotted as that person at 100%) is borne by the group,
+     * never by a separate participant row for the group member; a
+     * snapshot group overlapping a configured group becomes that
+     * configured group (current id, name and members). Entries that
+     * map onto the same participant merge, percents summed. A person
+     * or group with no configured counterpart stays as snapshotted —
+     * an explicit per-bill participant configured separately then.
+     * The result is in bill snapshot format.
+     *
+     * @param  ?array<int, array<string, mixed>>  $snapshot  normalized bill list
+     * @param  array<int, array<string, mixed>>  $defaults  configured participants (stored format)
+     * @return ?array<int, array<string, mixed>>
+     */
+    public static function canonicalizeBillParticipants(?array $snapshot, array $defaults): ?array
+    {
+        if ($snapshot === null || $defaults === []) {
+            return $snapshot;
+        }
+
+        $result = [];
+        $indexById = [];
+        foreach ($snapshot as $entry) {
+            $mapped = self::canonicalEntry($entry, $defaults);
+            $id = self::participantId($mapped);
+            if (isset($indexById[$id])) {
+                $index = $indexById[$id];
+                $result[$index]['percent'] = self::percent(
+                    (float) $result[$index]['percent'] + (float) $mapped['percent'],
+                );
+                continue;
+            }
+            $indexById[$id] = count($result);
+            $result[] = $mapped;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Canonicalize a private-cost group bearer snapshot against the
+     * configured participants: a group overlapping a configured group
+     * becomes that configured group, so the private cost is borne by
+     * the one configured participant.
+     *
+     * @param  ?array{id: string, name: string, memberUserIds: array<int, int>}  $group
+     * @param  array<int, array<string, mixed>>  $defaults  configured participants (stored format)
+     * @return ?array{id: string, name: string, memberUserIds: array<int, int>}
+     */
+    public static function canonicalizePrivateOwnerParticipant(?array $group, array $defaults): ?array
+    {
+        if ($group === null || $defaults === []) {
+            return $group;
+        }
+
+        $configured = self::configuredGroupOverlapping($defaults, $group['memberUserIds']);
+        if ($configured === null) {
+            return $group;
+        }
+
+        return [
+            'id' => (string) $configured['id'],
+            'name' => (string) $configured['name'],
+            'memberUserIds' => self::memberIdsOf($configured),
+        ];
+    }
+
+    /** One snapshot entry mapped onto the configured participants. */
+    private static function canonicalEntry(array $entry, array $defaults): array
+    {
+        if (self::isGroup($entry)) {
+            $configured = self::configuredGroupOverlapping($defaults, self::memberIdsOf($entry));
+            if ($configured !== null) {
+                $mapped = self::convertEntry($configured, 'userId');
+                $mapped['percent'] = $entry['percent'];
+
+                return $mapped;
+            }
+
+            return self::convertEntry($entry, 'userId');
+        }
+
+        $userId = (int) ($entry['user_id'] ?? $entry['userId'] ?? 0);
+        $configured = self::entryForMember($defaults, $userId);
+        if ($configured !== null && self::isGroup($configured)) {
+            $mapped = self::convertEntry($configured, 'userId');
+            $mapped['percent'] = $entry['percent'];
+
+            return $mapped;
+        }
+
+        return ['userId' => $userId, 'percent' => $entry['percent']];
+    }
+
+    /**
+     * The configured group sharing a member with the given member ids,
+     * if any.
+     *
+     * @param  array<int, array<string, mixed>>  $defaults
+     * @param  array<int, int>  $memberIds
+     * @return ?array<string, mixed>
+     */
+    private static function configuredGroupOverlapping(array $defaults, array $memberIds): ?array
+    {
+        foreach ($defaults as $participant) {
+            if (self::isGroup($participant)
+                && array_intersect($memberIds, self::memberIdsOf($participant)) !== []) {
+                return $participant;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Validate an incoming participant list against household members.
      * Both key spellings (user_id / userId, member_user_ids /
      * memberUserIds) are accepted; the result is always in the

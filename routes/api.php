@@ -42,7 +42,10 @@ use App\Http\Controllers\Api\SavingController;
 use App\Http\Controllers\Api\SharingController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\TransactionController;
+use App\Http\Controllers\Api\UtilityAgentController;
 use App\Http\Controllers\Api\UtilityController;
+use App\Http\Controllers\Api\UtilityDocumentController;
+use App\Http\Controllers\Api\UtilityServiceController;
 use App\Http\Controllers\Api\WalletController;
 use Illuminate\Support\Facades\Route;
 
@@ -215,6 +218,27 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
     Route::delete('/transactions/{transaction}/items/{item}', [TransactionController::class, 'deleteItem']);
 
     Route::middleware('tier.module:utilities')->group(function () {
+        // Unified Rezsi és közművek: services, document extraction and
+        // the deterministic agent. Declared before the utilities
+        // resource so "services"/"documents"/"agent" are not captured
+        // as a bill id. Document AI is premium + throttled like the
+        // AI receipt; the agent overview itself makes no AI call.
+        Route::get('/utilities/services', [UtilityServiceController::class, 'index']);
+        Route::post('/utilities/services', [UtilityServiceController::class, 'store']);
+        Route::put('/utilities/services/{id}', [UtilityServiceController::class, 'update'])->whereNumber('id');
+        Route::delete('/utilities/services/{id}', [UtilityServiceController::class, 'destroy'])->whereNumber('id');
+        Route::middleware(['premium.ai', 'throttle:ai'])->group(function () {
+            Route::get('/utilities/documents/usage', [UtilityDocumentController::class, 'usage']);
+            Route::post('/utilities/documents/extract', [UtilityDocumentController::class, 'extract'])
+                ->middleware('throttle:ai-generate');
+            Route::post('/utilities/documents/{id}/attach', [UtilityDocumentController::class, 'attach'])
+                ->whereNumber('id');
+        });
+        Route::get('/utilities/agent/overview', [UtilityAgentController::class, 'overview']);
+        Route::post('/utilities/agent/tasks/{id}/approve', [UtilityAgentController::class, 'approve'])->whereNumber('id');
+        Route::post('/utilities/agent/tasks/{id}/dismiss', [UtilityAgentController::class, 'dismiss'])->whereNumber('id');
+        Route::post('/utilities/agent/tasks/{id}/snooze', [UtilityAgentController::class, 'snooze'])->whereNumber('id');
+        Route::post('/utilities/agent/tasks/{id}/undo', [UtilityAgentController::class, 'undo'])->whereNumber('id');
         Route::post('/utilities/clone', [UtilityController::class, 'cloneMonth']);
         Route::post('/utilities/settlement', [UtilityController::class, 'settleMonth']);
         Route::delete('/utilities/settlement', [UtilityController::class, 'unsettleMonth']);
@@ -322,7 +346,6 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
         Route::put('/savings/{saving}/monthly-contribution', [SavingController::class, 'upsertMonthlyContribution']);
         Route::apiResource('investments', InvestmentController::class);
     });
-
 
     Route::middleware(['tier.feature:ai', 'platform.feature:enable_ai_utility_anomaly', 'throttle:ai'])
         ->get('/ai/v1/utilities/anomalies', [AIFinanceController::class, 'utilityAnomalies']);
