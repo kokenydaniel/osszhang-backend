@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Services\Bank\BankSyncService;
 use App\Services\MaintenanceCronService;
 use App\Services\PushNotifications\DailyPushSummaryService;
+use App\Services\UtilityAgent\UtilityAgentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 
 class CronController extends Controller
 {
@@ -26,17 +28,29 @@ class CronController extends Controller
     }
 
     /**
-     * Push-only scheduler endpoint. This deliberately never runs Shopify
-     * sync; the external scheduler for deadline reminders calls only this.
+     * Daily scheduler endpoint (Vercel Cron, morning). Runs the push
+     * deadline reminders and the utility agent's tariff-source check +
+     * decision-task generation. This deliberately never runs Shopify
+     * sync. The two sections are isolated: an agent failure never
+     * blocks push reminders, and vice versa.
      */
-    public function pushReminders(DailyPushSummaryService $push): JsonResponse
+    public function pushReminders(DailyPushSummaryService $push, UtilityAgentService $utilityAgent): JsonResponse
     {
         $result = $push->run();
 
+        try {
+            $agent = $utilityAgent->runCron();
+        } catch (\Throwable $e) {
+            $agent = ['status' => 'error'];
+            Log::error('cron.utility_agent_failed', ['exception' => $e::class]);
+        }
+
         return response()->json([
             'ok' => ($result['status'] ?? null) !== 'error'
-                && ($result['users_failed'] ?? 0) === 0,
+                && ($result['users_failed'] ?? 0) === 0
+                && ($agent['status'] ?? null) !== 'error',
             'push' => $result,
+            'utility_agent' => $agent,
         ]);
     }
 
