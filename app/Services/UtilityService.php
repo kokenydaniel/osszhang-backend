@@ -6,10 +6,13 @@ use App\Models\Household;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Utility;
+use App\Models\UtilityDocumentExtraction;
 use App\Models\UtilitySettlement;
+use App\Services\UtilityAgent\UtilityServiceManager;
 use App\Support\AccessControl;
-use App\Support\MonthDates;
 use App\Support\HouseholdRole;
+use App\Support\MonthDates;
+use App\Support\UtilityAgentFields;
 use App\Support\UtilitySplit;
 use App\Support\UtilitySplitParticipants;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +26,55 @@ class UtilityService
         private readonly UtilitySettlementService $settlements,
         private readonly EncryptedRecordService $crypto,
         private readonly WalletProvisioningService $wallets,
+        private readonly ?UtilityServiceManager $serviceManager = null,
     ) {}
+
+    private function services(): UtilityServiceManager
+    {
+        return $this->serviceManager ?? app(UtilityServiceManager::class);
+    }
+
+    /**
+     * Validate unified link ids (service/meter/document) against the
+     * household. Returns [serviceId, meterId, documentExtractionId]
+     * with null for absent keys the caller did not send.
+     */
+    private function validateBillLinks(Household $household, array $input, Utility $bill): array
+    {
+        $serviceId = array_key_exists('serviceId', $input)
+            ? $this->services()->validateServiceId($household, $input['serviceId'])
+            : (isset($bill->utility_service_id) ? (int) $bill->utility_service_id : null);
+        $meterId = array_key_exists('meterId', $input)
+            ? $this->services()->validateMeterId($household, $input['meterId'])
+            : (isset($bill->meter_id) ? (int) $bill->meter_id : null);
+        $extractionId = isset($bill->utility_document_extraction_id)
+            ? (int) $bill->utility_document_extraction_id
+            : null;
+        if (array_key_exists('documentExtractionId', $input)) {
+            $extractionId = null;
+            if ($input['documentExtractionId'] !== null && $input['documentExtractionId'] !== '') {
+                $extraction = UtilityDocumentExtraction::query()
+                    ->where('household_id', $household->id)
+                    ->whereKey((int) $input['documentExtractionId'])
+                    ->first();
+                if ($extraction === null) {
+                    throw new \InvalidArgumentException('A beolvasott dokumentum nem található ebben a háztartásban.');
+                }
+                if ($extraction->utility_id !== null && $bill->exists
+                    && (int) $extraction->utility_id !== (int) $bill->id) {
+                    throw new \InvalidArgumentException('Ez a dokumentum már egy másik számlához van csatolva.');
+                }
+                $extractionId = (int) $extraction->id;
+            }
+        }
+        if (isset($input['periodStart'], $input['periodEnd'])
+            && $input['periodStart'] !== null && $input['periodEnd'] !== null
+            && (string) $input['periodEnd'] < (string) $input['periodStart']) {
+            throw new \InvalidArgumentException('Az időszak vége nem lehet korábbi a kezdeténél.');
+        }
+
+        return [$serviceId, $meterId, $extractionId];
+    }
 
     public function formatSettlement(UtilitySettlement $s, Household $household, ?User $partner): array
     {
@@ -32,7 +83,15 @@ class UtilityService
         $direction = (string) ($resolved['direction'] ?? $s->direction);
         $partnerName = $partner?->first_name ?? 'Partner';
 
-        $transfers = $this->settlementTransfers($resolved, $direction, $amount, $partner, $partnerName);
+        $transfers = $this->settlementTransfers($resolved, $direction, $amount, $partner, $partnerName, $household);
+
+        // A transfer involving a group participant is presented by
+        // participant names (the group name, never the generic
+        // household side), even when it was stored with a legacy
+        // two-side direction.
+        if ($this->transfersInvolveGroup($transfers, $household)) {
+            $direction = 'multi';
+        }
 
         if ($direction === 'multi' || count($transfers) > 1) {
             $parts = array_map(
@@ -66,31 +125,36 @@ class UtilityService
     /**
      * Settling transfers stored on the settlement; legacy settlements
      * (amount + direction only) synthesize the single partner transfer.
+     * The household side of a transfer is named by its configured
+     * participant — the group name when a group takes part — never
+     * by the generic household label, and a stored side naming a
+     * group member personally reads as their group.
      */
-    private function settlementTransfers(array $resolved, string $direction, float $amount, ?User $partner, string $partnerName): array
+    private function settlementTransfers(array $resolved, string $direction, float $amount, ?User $partner, string $partnerName, Household $household): array
     {
         $stored = $resolved['transfers'] ?? null;
         if (is_array($stored) && $stored !== []) {
-            return array_values(array_map(function (array $t) {
-                $fromUserId = isset($t['from_user_id']) ? (int) $t['from_user_id'] : null;
-                $toUserId = isset($t['to_user_id']) ? (int) $t['to_user_id'] : null;
-                $fromName = (string) ($t['from_name'] ?? '');
-                $toName = (string) ($t['to_name'] ?? '');
+            return array_values(array_map(function (array $t) use ($household) {
+                $from = $this->canonicalTransferSide(
+                    isset($t['from_participant_id']) ? (string) $t['from_participant_id'] : null,
+                    isset($t['from_user_id']) ? (int) $t['from_user_id'] : null,
+                    (string) ($t['from_name'] ?? ''),
+                    $household,
+                );
+                $to = $this->canonicalTransferSide(
+                    isset($t['to_participant_id']) ? (string) $t['to_participant_id'] : null,
+                    isset($t['to_user_id']) ? (int) $t['to_user_id'] : null,
+                    (string) ($t['to_name'] ?? ''),
+                    $household,
+                );
 
                 return [
-                    // Settlements recorded before group participants
-                    // have no participant ids; derive them from the
-                    // user id / pseudo side name.
-                    'from_participant_id' => isset($t['from_participant_id'])
-                        ? (string) $t['from_participant_id']
-                        : self::legacyParticipantId($fromUserId, $fromName),
-                    'from_user_id' => $fromUserId,
-                    'from_name' => $fromName,
-                    'to_participant_id' => isset($t['to_participant_id'])
-                        ? (string) $t['to_participant_id']
-                        : self::legacyParticipantId($toUserId, $toName),
-                    'to_user_id' => $toUserId,
-                    'to_name' => $toName,
+                    'from_participant_id' => $from['participant_id'],
+                    'from_user_id' => $from['user_id'],
+                    'from_name' => $from['name'],
+                    'to_participant_id' => $to['participant_id'],
+                    'to_user_id' => $to['user_id'],
+                    'to_name' => $to['name'],
                     'amount' => round((float) ($t['amount'] ?? 0), 2),
                 ];
             }, array_filter($stored, 'is_array')));
@@ -98,27 +162,115 @@ class UtilityService
 
         $partnerId = $partner !== null ? (int) $partner->id : null;
         $partnerParticipantId = $partnerId !== null ? 'u'.$partnerId : 'partner';
+        $householdSide = $this->canonicalTransferSide('household', null, 'Háztartás', $household);
         if ($direction === 'partner_pays_household') {
             return [[
                 'from_participant_id' => $partnerParticipantId,
                 'from_user_id' => $partnerId,
                 'from_name' => $partnerName,
-                'to_participant_id' => 'household',
-                'to_user_id' => null,
-                'to_name' => 'Háztartás',
+                'to_participant_id' => $householdSide['participant_id'],
+                'to_user_id' => $householdSide['user_id'],
+                'to_name' => $householdSide['name'],
                 'amount' => round($amount, 2),
             ]];
         }
 
         return [[
-            'from_participant_id' => 'household',
-            'from_user_id' => null,
-            'from_name' => 'Háztartás',
+            'from_participant_id' => $householdSide['participant_id'],
+            'from_user_id' => $householdSide['user_id'],
+            'from_name' => $householdSide['name'],
             'to_participant_id' => $partnerParticipantId,
             'to_user_id' => $partnerId,
             'to_name' => $partnerName,
             'amount' => round($amount, 2),
         ]];
+    }
+
+    /**
+     * One side of a settling transfer mapped onto the configured
+     * participants: the generic household side becomes the
+     * household-side group participant when one is configured, a
+     * person who belongs to a configured group becomes that group,
+     * and a group side takes the group's current name.
+     *
+     * @return array{participant_id: string, user_id: ?int, name: string}
+     */
+    private function canonicalTransferSide(?string $participantId, ?int $userId, string $name, Household $household): array
+    {
+        $participants = $household->utilitySplitParticipants();
+        $partnerId = $household->utility_split_partner_id !== null
+            ? (int) $household->utility_split_partner_id
+            : null;
+
+        // Settlements recorded before group participants have no
+        // participant ids; derive them from the user id / pseudo
+        // side name.
+        $participantId ??= self::legacyParticipantId($userId, $name);
+
+        if ($participantId === 'household') {
+            $group = collect($participants)->first(
+                fn (array $p) => UtilitySplitParticipants::isGroup($p)
+                    && ($partnerId === null
+                        || ! in_array($partnerId, UtilitySplitParticipants::memberIdsOf($p), true)),
+            );
+            if ($group !== null) {
+                return [
+                    'participant_id' => (string) $group['id'],
+                    'user_id' => null,
+                    'name' => (string) $group['name'],
+                ];
+            }
+        }
+
+        $entry = $userId !== null
+            ? UtilitySplitParticipants::entryForMember($participants, $userId)
+            : null;
+        if ($entry !== null && UtilitySplitParticipants::isGroup($entry)) {
+            return [
+                'participant_id' => (string) $entry['id'],
+                'user_id' => null,
+                'name' => (string) $entry['name'],
+            ];
+        }
+
+        $group = collect($participants)->first(
+            fn (array $p) => UtilitySplitParticipants::isGroup($p)
+                && (string) $p['id'] === $participantId,
+        );
+        if ($group !== null) {
+            return [
+                'participant_id' => (string) $group['id'],
+                'user_id' => null,
+                'name' => (string) $group['name'],
+            ];
+        }
+
+        return [
+            'participant_id' => $participantId,
+            'user_id' => $userId,
+            'name' => $name,
+        ];
+    }
+
+    /** Whether any transfer side is a configured group participant. */
+    private function transfersInvolveGroup(array $transfers, Household $household): bool
+    {
+        $groupIds = collect($household->utilitySplitParticipants())
+            ->filter(fn (array $p) => UtilitySplitParticipants::isGroup($p))
+            ->map(fn (array $p) => (string) $p['id'])
+            ->all();
+        if ($groupIds === []) {
+            return false;
+        }
+
+        foreach ($transfers as $transfer) {
+            if (in_array($transfer['from_participant_id'], $groupIds, true)
+                || in_array($transfer['to_participant_id'], $groupIds, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function legacyParticipantId(?int $userId, string $name): string
@@ -204,6 +356,10 @@ class UtilityService
             'due_date' => $validated['dueDate'],
             'paid_date' => $validated['paidDate'] ?? null,
         ]);
+        [$serviceId, $meterId, $extractionId] = $this->validateBillLinks($household, $validated, $u);
+        $u->utility_service_id = $serviceId;
+        $u->meter_id = $meterId;
+        $u->utility_document_extraction_id = $extractionId;
         $this->crypto->persistUtility($u, $household, [
             'type' => $validated['type'],
             'total' => (float) $validated['total'],
@@ -223,8 +379,13 @@ class UtilityService
             'splitParticipants' => $participants,
             'privateOwnerUserId' => $privateOwnerUserId,
             'privateOwnerParticipant' => $privateOwnerParticipant,
+            ...UtilityAgentFields::normalizeBillFields($validated),
         ]);
         $u->save();
+        if ($extractionId !== null) {
+            UtilityDocumentExtraction::query()->whereKey($extractionId)
+                ->update(['utility_id' => $u->id]);
+        }
 
         return $this->crypto->formatUtility($u, $household);
     }
@@ -328,9 +489,22 @@ class UtilityService
         if (array_key_exists('paidDate', $input)) {
             $u->paid_date = $input['paidDate'];
         }
+        foreach (UtilityAgentFields::BILL_FIELDS as $field => $kind) {
+            if (array_key_exists($field, $input)) {
+                $sensitive[$field] = UtilityAgentFields::normalizeValue($kind, $input[$field]);
+            }
+        }
+        [$serviceId, $meterId, $extractionId] = $this->validateBillLinks($household, $input, $u);
+        $u->utility_service_id = $serviceId;
+        $u->meter_id = $meterId;
+        $u->utility_document_extraction_id = $extractionId;
 
         $this->crypto->persistUtility($u, $household, $sensitive);
         $u->save();
+        if ($extractionId !== null) {
+            UtilityDocumentExtraction::query()->whereKey($extractionId)
+                ->update(['utility_id' => $u->id]);
+        }
 
         return $this->crypto->formatUtility($u, $household);
     }
@@ -573,6 +747,12 @@ class UtilityService
                 $direction = 'household_pays_partner';
             }
         }
+        // A group participant settles by name, not as the generic
+        // household side: store the participant transfers as a multi
+        // settlement so labels use the group name.
+        if ($this->transfersInvolveGroup($transfers, $household)) {
+            $direction = 'multi';
+        }
 
         // Only money crossing the partial-member boundary enters or
         // leaves the shared wallet: a partial member paying in is
@@ -761,6 +941,8 @@ class UtilityService
                 'household_id' => $householdId,
                 'due_date' => $newDate,
                 'paid_date' => null,
+                'utility_service_id' => $bill->utility_service_id ?? null,
+                'meter_id' => $bill->meter_id ?? null,
             ]);
             $this->crypto->persistUtility($u, $household, [
                 'type' => $source['type'],
@@ -782,6 +964,15 @@ class UtilityService
                 'splitParticipants' => $this->defaultBillParticipants($household),
                 'privateOwnerUserId' => $source['privateOwnerUserId'] ?? null,
                 'privateOwnerParticipant' => $source['privateOwnerParticipant'] ?? null,
+                // Tariff/advance snapshot carries over; period,
+                // consumption and document belong to the source bill.
+                'tariffName' => $source['tariffName'] ?? null,
+                'settlementMode' => $source['settlementMode'] ?? null,
+                'advanceAmount' => $source['advanceAmount'] ?? null,
+                'baseFee' => $source['baseFee'] ?? null,
+                'discountedUnitPrice' => $source['discountedUnitPrice'] ?? null,
+                'overLimitUnitPrice' => $source['overLimitUnitPrice'] ?? null,
+                'consumptionUnit' => $source['consumptionUnit'] ?? null,
             ]);
             $u->save();
             $created++;

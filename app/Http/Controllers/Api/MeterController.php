@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\MeterService;
+use App\Support\UtilityAgentFields;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class MeterController extends Controller
 {
@@ -21,9 +23,34 @@ class MeterController extends Controller
             'name' => 'required|string',
             'unit' => 'required|string',
             'location' => 'nullable|string',
+            'serviceId' => 'sometimes|nullable|integer',
+            'serviceType' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::SERVICE_TYPES)],
+            'meterRole' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::METER_ROLES)],
         ]);
 
-        return response()->json($this->meterService->create($request->user()->household, $v), 201);
+        try {
+            return response()->json($this->meterService->create($request->user()->household, $v), 201);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function update(Request $request, $id)
+    {
+        $v = $request->validate([
+            'name' => 'sometimes|string',
+            'unit' => 'sometimes|string',
+            'location' => 'sometimes|nullable|string',
+            'serviceId' => 'sometimes|nullable|integer',
+            'serviceType' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::SERVICE_TYPES)],
+            'meterRole' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::METER_ROLES)],
+        ]);
+
+        try {
+            return response()->json($this->meterService->update($request->user()->household, $id, $v));
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     public function show(Request $request, $id)

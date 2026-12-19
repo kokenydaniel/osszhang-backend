@@ -443,6 +443,156 @@ class UtilityGroupParticipantTest extends TestCase
         $this->assertCount(1, $this->utilitySplit()['open_months']);
     }
 
+    public function test_group_member_private_and_legacy_snapshot_bills_settle_exactly(): void
+    {
+        [, $anna, $bence, $csilla] = $this->householdWithThreeMembers('partial');
+        $this->saveGroupParticipants($anna, $bence, $csilla);
+
+        // Shared 50/50 bills paid by the group, several with odd
+        // totals. The first still carries a pre-group snapshot naming
+        // Anna separately; she must settle through the group.
+        $this->createBill([
+            'type' => 'Csatorna', 'total' => 13345, 'paidByUserId' => $anna->id,
+            'splitParticipants' => [
+                ['userId' => $anna->id, 'percent' => 50],
+                ['userId' => $csilla->id, 'percent' => 50],
+            ],
+        ]);
+        $this->createBill(['type' => 'Víz', 'total' => 8023, 'paidByUserId' => $bence->id]);
+        $this->createBill(['type' => 'Csatorna B', 'total' => 1561, 'paidByUserId' => $anna->id]);
+        $this->createBill(['type' => 'Víz B', 'total' => 892, 'paidByUserId' => $bence->id]);
+        $this->createBill(['type' => 'Gáz', 'total' => 21493, 'paidByUserId' => $anna->id]);
+        // Shared bill paid by Csilla.
+        $this->createBill(['type' => 'Biztosítás', 'total' => 10000, 'paidByUserId' => $csilla->id]);
+        // Csilla's private cost, paid by the group.
+        $this->createBill([
+            'type' => 'Hulladék Csilla', 'total' => 3267, 'paidByUserId' => $bence->id,
+            'splitRule' => 'household-private', 'privateOwnerUserId' => $csilla->id,
+        ]);
+        // Private costs of each side, paid by their own side. Anna's
+        // is snapshotted as Anna alone at 100%: the group bears it,
+        // with no separate Anna participant row.
+        $this->createBill([
+            'type' => 'Villany Anna', 'total' => 10823, 'paidByUserId' => $anna->id,
+            'splitRule' => 'household-private', 'privateOwnerUserId' => $anna->id,
+            'splitParticipants' => [['userId' => $anna->id, 'percent' => 100]],
+        ]);
+        $this->createBill([
+            'type' => 'Villany Csilla', 'total' => 8119, 'paidByUserId' => $csilla->id,
+            'splitRule' => 'household-private', 'privateOwnerUserId' => $csilla->id,
+        ]);
+        $this->createBill([
+            'type' => 'Hulladék Anna', 'total' => 3267, 'paidByUserId' => $bence->id,
+            'splitRule' => 'household-private', 'privateOwnerUserId' => $anna->id,
+        ]);
+
+        $month = $this->utilitySplit()['open_months'][0];
+
+        // Exactly the two configured participants; no Anna row.
+        $this->assertSame(
+            [self::GROUP_ID, 'u'.$csilla->id],
+            array_column($month['participant_balances'], 'participant_id'),
+        );
+        // Exact halves: shared paid by the group 45 314 / 2 = 22 657,
+        // minus 5 000 (half of the bill Csilla paid), plus Csilla's
+        // 3 267 private cost the group paid. The odd totals' exact
+        // .5 halves must not round up per bill.
+        $group = $this->balanceForParticipant($month, self::GROUP_ID);
+        $csillaBalance = $this->balanceForParticipant($month, 'u'.$csilla->id);
+        $this->assertSame(20924.0, (float) $group['balance']);
+        $this->assertSame(-20924.0, (float) $csillaBalance['balance']);
+        $this->assertSame(0.0, (float) $group['balance'] + (float) $csillaBalance['balance']);
+        $this->assertSame([[
+            'from_participant_id' => 'u'.$csilla->id,
+            'from_user_id' => $csilla->id,
+            'from_name' => 'Csilla Teszt',
+            'to_participant_id' => self::GROUP_ID,
+            'to_user_id' => null,
+            'to_name' => 'Közös kassza',
+            'amount' => 20924.0,
+        ]], array_map(fn (array $t) => [...$t, 'amount' => (float) $t['amount']], $month['transfers']));
+
+        // Every bill's shares sum exactly to its total; the odd
+        // shared bill keeps exact halves and Anna's private cost is
+        // borne by the group.
+        $breakdown = collect($month['breakdown'])->keyBy('name');
+        foreach ($breakdown as $item) {
+            $this->assertSame(
+                (float) $item['total'],
+                round(array_sum(array_column($item['shares'], 'amount')), 2),
+                $item['name'],
+            );
+        }
+        $this->assertSame(
+            [self::GROUP_ID => 6672.5, 'u'.$csilla->id => 6672.5],
+            collect($breakdown['Csatorna']['shares'])
+                ->mapWithKeys(fn (array $s) => [$s['participant_id'] => (float) $s['amount']])
+                ->all(),
+        );
+        $this->assertSame(
+            [self::GROUP_ID],
+            array_column($breakdown['Villany Anna']['shares'], 'participant_id'),
+        );
+
+        // Settling stores the same amount and names the group, never
+        // the generic household side.
+        $settlement = $this->postJson('/api/utilities/settlement', [
+            'year' => 2026, 'month' => 12,
+        ])->assertOk()->json('settlement');
+        $this->assertSame(20924.0, (float) $settlement['amount']);
+        $this->assertSame('multi', $settlement['direction']);
+        $this->assertSame('Közös kassza', $settlement['transfers'][0]['to_name']);
+        $this->assertStringContainsString('Közös kassza', $settlement['summary']);
+        $this->assertStringNotContainsString('Háztartás', $settlement['summary']);
+
+        $listed = $this->getJson('/api/utilities')->assertOk()->json('settlements.0');
+        $this->assertSame('Közös kassza', $listed['transfers'][0]['to_name']);
+        $this->assertStringNotContainsString('Háztartás', $listed['summary']);
+    }
+
+    public function test_legacy_settlement_label_uses_group_name(): void
+    {
+        [$household, $anna, $bence, $csilla] = $this->householdWithThreeMembers('partial');
+        $this->saveGroupParticipants($anna, $bence, $csilla);
+
+        // A settlement recorded before group participants: amount and
+        // legacy direction only, no stored transfers.
+        UtilitySettlement::create([
+            'household_id' => $household->id,
+            'year' => 2026, 'month' => 11,
+            'amount' => 1234,
+            'direction' => 'partner_pays_household',
+            'settled_at' => '2026-11-20',
+        ]);
+
+        $settlement = $this->getJson('/api/utilities')->assertOk()->json('settlements.0');
+        $this->assertSame('multi', $settlement['direction']);
+        $this->assertSame(self::GROUP_ID, $settlement['transfers'][0]['to_participant_id']);
+        $this->assertSame('Közös kassza', $settlement['transfers'][0]['to_name']);
+        $this->assertStringContainsString('Közös kassza', $settlement['summary']);
+        $this->assertStringNotContainsString('Háztartás', $settlement['summary']);
+    }
+
+    public function test_share_allocation_is_largest_remainder_in_cents(): void
+    {
+        [, $anna, $bence, $csilla] = $this->householdWithThreeMembers();
+        $this->saveGroupParticipants($anna, $bence, $csilla);
+
+        // 5 cents split 50/50: exact shares are 2.5 cents each, so
+        // the residual cent goes to the first participant in order
+        // (deterministic largest remainder), not rounded up for both.
+        $this->createBill(['type' => 'Apró', 'total' => 0.05, 'paidByUserId' => $anna->id]);
+
+        $month = $this->utilitySplit()['open_months'][0];
+        $shares = collect($month['breakdown'][0]['shares'])
+            ->mapWithKeys(fn (array $s) => [$s['participant_id'] => (float) $s['amount']])
+            ->all();
+        $this->assertSame([self::GROUP_ID => 0.03, 'u'.$csilla->id => 0.02], $shares);
+        $this->assertSame(0.02, (float) $this->balanceForParticipant($month, self::GROUP_ID)['balance']);
+        $this->assertSame(-0.02, (float) $this->balanceForParticipant($month, 'u'.$csilla->id)['balance']);
+        $this->assertSame(0.02, (float) $month['transfers'][0]['amount']);
+    }
+
     public function test_remove_member_from_group_converts_to_person(): void
     {
         [$household, $anna, $bence, $csilla] = $this->householdWithThreeMembers();

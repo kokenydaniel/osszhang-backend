@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Household;
 use App\Models\Meter;
 use App\Models\MeterReading;
+use App\Models\Utility;
+use App\Services\UtilityAgent\UtilityServiceManager;
 use DateTime;
 use Illuminate\Http\Request;
 
@@ -61,14 +63,44 @@ class MeterService
             'household_id' => $household->id,
             'unit' => $validated['unit'],
             'icon' => 'gauge',
+            'utility_service_id' => app(UtilityServiceManager::class)
+                ->validateServiceId($household, $validated['serviceId'] ?? null),
         ]);
         $this->crypto->persistMeter($meter, $household, [
             'name' => $validated['name'],
             'location' => $validated['location'] ?? 'Otthon',
+            'serviceType' => $validated['serviceType'] ?? null,
+            'meterRole' => $validated['meterRole'] ?? null,
         ]);
         $meter->save();
 
         return $this->crypto->formatMeter($meter->load('readings'), $household);
+    }
+
+    public function update(Household $household, int|string $id, array $validated): array
+    {
+        $meter = Meter::where('household_id', $household->id)->findOrFail($id);
+        $resolved = $this->crypto->meterResolved($meter, $household);
+
+        if (array_key_exists('unit', $validated) && $validated['unit'] !== null) {
+            $meter->unit = $validated['unit'];
+        }
+        if (array_key_exists('serviceId', $validated)) {
+            $meter->utility_service_id = app(UtilityServiceManager::class)
+                ->validateServiceId($household, $validated['serviceId']);
+        }
+        foreach (['name', 'location', 'serviceType', 'meterRole'] as $field) {
+            if (array_key_exists($field, $validated)) {
+                $resolved[$field] = $validated[$field];
+            }
+        }
+        $this->crypto->persistMeter($meter, $household, $resolved);
+        $meter->save();
+
+        return $this->crypto->formatMeter(
+            $meter->fresh()->load(['readings' => fn ($q) => $q->orderBy('date', 'desc')->orderBy('created_at', 'desc')->orderBy('id', 'desc')]),
+            $household,
+        );
     }
 
     public function show(Household $household, int|string $id): array
@@ -168,6 +200,10 @@ class MeterService
 
     public function delete(int $householdId, int|string $id): void
     {
-        Meter::where('household_id', $householdId)->findOrFail($id)->delete();
+        $meter = Meter::where('household_id', $householdId)->findOrFail($id);
+        Utility::query()->where('household_id', $householdId)
+            ->where('meter_id', $meter->id)
+            ->update(['meter_id' => null]);
+        $meter->delete();
     }
 }

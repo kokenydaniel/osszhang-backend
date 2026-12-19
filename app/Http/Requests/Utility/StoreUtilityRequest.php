@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Utility;
 
+use App\Support\UtilityAgentFields;
 use App\Support\UtilitySplit;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -52,6 +53,9 @@ class StoreUtilityRequest extends FormRequest
             'privateOwnerParticipant.member_user_ids' => 'sometimes|nullable|array',
             'privateOwnerParticipant.member_user_ids.*' => 'integer',
             'paidDate' => 'nullable|date',
+            // Unified utilities fields; household isolation of the
+            // link ids is checked in UtilityService.
+            ...UtilityAgentFields::billValidationRules(true),
         ];
     }
 }

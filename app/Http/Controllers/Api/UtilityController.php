@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Utility\SettleMonthRequest;
 use App\Http\Requests\Utility\StoreUtilityRequest;
 use App\Services\UtilityService;
+use App\Support\UtilityAgentFields;
 use App\Support\UtilitySplit;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -60,9 +61,14 @@ class UtilityController extends Controller
             'privateOwnerParticipant.memberUserIds.*' => 'integer',
             'privateOwnerParticipant.member_user_ids' => 'sometimes|nullable|array',
             'privateOwnerParticipant.member_user_ids.*' => 'integer',
+            ...UtilityAgentFields::billValidationRules(true),
+            'type' => 'sometimes|string|max:100',
+            'total' => 'sometimes|numeric|min:0',
+            'dueDate' => 'sometimes|nullable|date',
+            'paidDate' => 'sometimes|nullable|date',
         ]);
 
-        $input = collect(['type', 'total', 'splitRule', 'paidBy', 'paidByUserId', 'partnerSharePercent', 'splitParticipants', 'privateOwnerUserId', 'privateOwnerParticipant', 'dueDate', 'paidDate'])
+        $input = collect(['type', 'total', 'splitRule', 'paidBy', 'paidByUserId', 'partnerSharePercent', 'splitParticipants', 'privateOwnerUserId', 'privateOwnerParticipant', 'dueDate', 'paidDate', 'serviceId', 'meterId', 'documentExtractionId', ...array_keys(UtilityAgentFields::BILL_FIELDS)])
             ->filter(fn ($key) => $request->has($key))
             ->mapWithKeys(fn ($key) => [$key => $request->input($key)])
             ->all();

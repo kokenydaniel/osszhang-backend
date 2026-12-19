@@ -5,6 +5,7 @@ namespace App\Services\Formatters;
 use App\Models\Household;
 use App\Models\Meter;
 use App\Models\MeterReading;
+use App\Support\UtilityAgentFields;
 
 class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
 {
@@ -18,11 +19,18 @@ class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
 
     public function meterResolved(Meter $m, Household $household): array
     {
-        return $this->resolve($household, $m->encrypted_payload, $this->meterLegacy($m));
+        $resolved = $this->resolve($household, $m->encrypted_payload, $this->meterLegacy($m));
+        // Unified utilities link classification; legacy meters read null.
+        $resolved['serviceType'] = UtilityAgentFields::normalizeServiceType($resolved['serviceType'] ?? null);
+        $resolved['meterRole'] = UtilityAgentFields::normalizeMeterRole($resolved['meterRole'] ?? null);
+
+        return $resolved;
     }
 
     public function persistMeter(Meter $m, Household $household, array $sensitive): void
     {
+        $sensitive['serviceType'] = UtilityAgentFields::normalizeServiceType($sensitive['serviceType'] ?? null);
+        $sensitive['meterRole'] = UtilityAgentFields::normalizeMeterRole($sensitive['meterRole'] ?? null);
         $this->persist($household, $m, $sensitive, [
             'name' => '—',
             'location' => '—',
@@ -63,6 +71,9 @@ class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
             'unit' => $m->unit,
             'location' => (string) ($s['location'] ?? ''),
             'icon' => $m->icon,
+            'serviceId' => isset($m->utility_service_id) ? (int) $m->utility_service_id : null,
+            'serviceType' => $s['serviceType'] ?? null,
+            'meterRole' => $s['meterRole'] ?? null,
             'readings' => $readings,
         ];
     }

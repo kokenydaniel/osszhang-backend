@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\PushNotifications\DailyPushSummaryService;
+use App\Services\UtilityAgent\UtilityAgentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 
@@ -23,10 +24,11 @@ class MaintenanceCronService
     public function __construct(
         private readonly ScheduledShopifySyncService $shopifySync,
         private readonly DailyPushSummaryService $dailyPush,
+        private readonly ?UtilityAgentService $utilityAgent = null,
     ) {}
 
     /**
-     * @return array{ok: bool, shopify: array, push: array}
+     * @return array{ok: bool, shopify: array, push: array, utility_agent: array}
      */
     public function run(?CarbonImmutable $now = null): array
     {
@@ -55,10 +57,26 @@ class MaintenanceCronService
             Log::error('maintenance.push_failed', ['exception' => $e::class]);
         }
 
+        // Utility agent: tariff source hash-check + decision tasks +
+        // push on new findings only. Same existing hourly endpoint,
+        // no new machine or scheduler; Shopify behaviour is unchanged
+        // (its own enabled/schedule flags still govern it).
+        try {
+            $utilityAgent = ($this->utilityAgent ?? app(UtilityAgentService::class))->runCron($now);
+            if (($utilityAgent['status'] ?? null) === 'error') {
+                $ok = false;
+            }
+        } catch (\Throwable $e) {
+            $ok = false;
+            $utilityAgent = ['status' => 'error'];
+            Log::error('maintenance.utility_agent_failed', ['exception' => $e::class]);
+        }
+
         return [
             'ok' => $ok,
             'shopify' => $shopify,
             'push' => $push,
+            'utility_agent' => $utilityAgent,
         ];
     }
 }

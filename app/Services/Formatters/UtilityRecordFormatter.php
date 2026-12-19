@@ -5,6 +5,8 @@ namespace App\Services\Formatters;
 use App\Models\Household;
 use App\Models\Utility;
 use App\Models\UtilitySettlement;
+use App\Support\UtilitiesSettings;
+use App\Support\UtilityAgentFields;
 use App\Support\UtilitySplit;
 use App\Support\UtilitySplitParticipants;
 
@@ -54,8 +56,19 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
         unset($resolved['paid_by_user_id']);
         // Participant snapshot ([{userId, percent}] summing to 100);
         // legacy bills have none and keep the two-side calculation.
-        $resolved['splitParticipants'] = UtilitySplitParticipants::normalizeBill(
-            $resolved['splitParticipants'] ?? $resolved['split_participants'] ?? null,
+        // The configured participant list is the single source: a
+        // snapshot person who belongs to a configured group reads as
+        // that group, so no reader ever sees a separate participant
+        // row for a group member. Only a stored list can contain a
+        // group (the derived two-person default never does).
+        $configuredParticipants = UtilitiesSettings::resolve(
+            $household->utilities_settings,
+        )['split_participants'];
+        $resolved['splitParticipants'] = UtilitySplitParticipants::canonicalizeBillParticipants(
+            UtilitySplitParticipants::normalizeBill(
+                $resolved['splitParticipants'] ?? $resolved['split_participants'] ?? null,
+            ),
+            $configuredParticipants,
         );
         unset($resolved['split_participants']);
         $privateOwnerUserId = $resolved['privateOwnerUserId'] ?? $resolved['private_owner_user_id'] ?? null;
@@ -65,10 +78,16 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
         unset($resolved['private_owner_user_id']);
         // Private cost borne by a group snapshot ({id, name,
         // memberUserIds}); legacy bills have none.
-        $resolved['privateOwnerParticipant'] = UtilitySplitParticipants::normalizePrivateOwnerParticipant(
-            $resolved['privateOwnerParticipant'] ?? $resolved['private_owner_participant'] ?? null,
+        $resolved['privateOwnerParticipant'] = UtilitySplitParticipants::canonicalizePrivateOwnerParticipant(
+            UtilitySplitParticipants::normalizePrivateOwnerParticipant(
+                $resolved['privateOwnerParticipant'] ?? $resolved['private_owner_participant'] ?? null,
+            ),
+            $configuredParticipants,
         );
         unset($resolved['private_owner_participant']);
+        // Unified utilities fields (period/consumption/tariff breakdown);
+        // legacy bills have none of these keys and read as null.
+        $resolved = [...$resolved, ...UtilityAgentFields::normalizeBillFields($resolved)];
 
         return $resolved;
     }
@@ -106,6 +125,7 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             $sensitive['privateOwnerParticipant'] ?? $sensitive['private_owner_participant'] ?? null,
         );
         unset($sensitive['private_owner_participant']);
+        $sensitive = [...$sensitive, ...UtilityAgentFields::normalizeBillFields($sensitive)];
 
         $this->persist($household, $u, $sensitive, [
             'type' => '—',
@@ -137,6 +157,14 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             'splitParticipants' => $s['splitParticipants'] ?? null,
             'privateOwnerUserId' => $s['privateOwnerUserId'] ?? null,
             'privateOwnerParticipant' => $s['privateOwnerParticipant'] ?? null,
+            // Link ids are plain columns; the rest of the unified
+            // fields come from the encrypted payload (null on legacy).
+            'serviceId' => isset($u->utility_service_id) ? (int) $u->utility_service_id : null,
+            'meterId' => isset($u->meter_id) ? (int) $u->meter_id : null,
+            ...UtilityAgentFields::normalizeBillFields($s),
+            'documentExtractionId' => isset($u->utility_document_extraction_id)
+                ? (int) $u->utility_document_extraction_id
+                : null,
         ];
     }
 

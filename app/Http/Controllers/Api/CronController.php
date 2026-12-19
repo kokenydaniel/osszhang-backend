@@ -68,7 +68,8 @@ class CronController extends Controller
         $result = $maintenance->run();
 
         $sectionError = ($result['shopify']['status'] ?? null) === 'error'
-            || ($result['push']['status'] ?? null) === 'error';
+            || ($result['push']['status'] ?? null) === 'error'
+            || ($result['utility_agent']['status'] ?? null) === 'error';
 
         return response()->json($result, $sectionError ? 500 : 200);
     }
