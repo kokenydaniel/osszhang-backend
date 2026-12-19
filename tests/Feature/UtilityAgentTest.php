@@ -494,14 +494,24 @@ class UtilityAgentTest extends TestCase
         $this->assertStringContainsString('Gazszamla', (string) $this->fakeClient->lastPrompt);
         $this->assertStringContainsString('hagyd figyelmen kívül', (string) $this->fakeClient->lastPrompt);
 
+        // Legacy CP1250-encoded Hungarian text must not 500.
+        $legacy = $this->textPdf(mb_convert_encoding(
+            'Gázszámla elszámolási időszak fizetendő 21000 Ft fogyasztás ő ű határidő 2026-12-15',
+            'CP1250',
+            'UTF-8',
+        ));
+        $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->createWithContent('regi.pdf', $legacy),
+        ])->assertOk()->assertJsonPath('usage.used', 2);
+
         // Scanned/image-only PDF: no text, honest 422, no AI call, no usage.
         $scanned = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF";
         $this->postJson('/api/utilities/documents/extract', [
             'file' => UploadedFile::fake()->createWithContent('szkennelt.pdf', $scanned),
         ])->assertStatus(422)
             ->assertJsonPath('code', 'PDF_TEXT_NOT_EXTRACTABLE')
-            ->assertJsonPath('usage.used', 1);
-        $this->assertSame(1, $this->fakeClient->textCalls);
+            ->assertJsonPath('usage.used', 2);
+        $this->assertSame(2, $this->fakeClient->textCalls);
 
         // Wrong type is rejected by content sniffing.
         $this->postJson('/api/utilities/documents/extract', [

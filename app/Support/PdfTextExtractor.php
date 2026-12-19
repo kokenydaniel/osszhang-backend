@@ -144,6 +144,6 @@ final class PdfTextExtractor
 
         // Legacy single-byte encodings on Hungarian bills are usually
         // Windows-1250 / ISO-8859-2.
-        return mb_convert_encoding($bytes, 'UTF-8', 'Windows-1250');
+        return mb_convert_encoding($bytes, 'UTF-8', 'CP1250');
     }
 }

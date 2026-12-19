@@ -123,7 +123,15 @@ class UtilityDocumentService
         $pdfText = null;
         $image = null;
         if ($isPdf) {
-            $pdfText = PdfTextExtractor::extract($originalBytes);
+            try {
+                $pdfText = PdfTextExtractor::extract($originalBytes);
+            } catch (\Throwable) {
+                abort(response()->json([
+                    'message' => 'Ezt a PDF-et nem tudtam feldolgozni. Tölts fel szöveges PDF-et, vagy fotózd le a számlát. A havi kereted nem fogyott.',
+                    'code' => 'PDF_PROCESSING_FAILED',
+                    'usage' => $this->usage($household),
+                ], 422));
+            }
             if (mb_strlen(trim($pdfText)) < 50) {
                 abort(response()->json([
                     'message' => 'Ebből a PDF-ből nem tudtam szöveget kiolvasni (valószínűleg szkennelt kép). Fotózd le a számlát, vagy tölts fel szöveges PDF-et.',
