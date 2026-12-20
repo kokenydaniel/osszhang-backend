@@ -15,6 +15,7 @@ use App\Services\FileScanService;
 use App\Support\AiUsageContext;
 use App\Support\HouseholdFileCipher;
 use App\Support\HouseholdFileStorage;
+use App\Support\PdfImageExtractor;
 use App\Support\PdfTextExtractor;
 use App\Support\UtilityAgentFields;
 use Carbon\CarbonImmutable;
@@ -35,10 +36,11 @@ use Illuminate\Support\Str;
  * returned to the caller and not persisted; the stored file can be
  * attached to the bill afterwards (idempotent, uploader-only).
  *
- * PDFs: text is extracted locally (PdfTextExtractor) and only that
- * text is sent. A scanned/image-only PDF has no extractable text and
- * is rejected with an honest 422 before any AI call or allowance use;
- * photographing the bill works instead.
+ * PDFs: text is extracted locally (PdfTextExtractor, incl. ToUnicode
+ * subset fonts) and only that text is sent. A scanned/image PDF falls
+ * back to its largest embedded page image (PdfImageExtractor) through
+ * the same AI image reading as a photo. Only a PDF with neither text
+ * nor a usable image is rejected, before any allowance use.
  */
 class UtilityDocumentService
 {
@@ -133,11 +135,30 @@ class UtilityDocumentService
                 ], 422));
             }
             if (mb_strlen(trim($pdfText)) < 50) {
-                abort(response()->json([
-                    'message' => 'Ebből a PDF-ből nem tudtam szöveget kiolvasni (valószínűleg szkennelt kép). Fotózd le a számlát, vagy tölts fel szöveges PDF-et.',
-                    'code' => 'PDF_TEXT_NOT_EXTRACTABLE',
-                    'usage' => $this->usage($household),
-                ], 422));
+                // Scanned/image PDF: read the embedded page image with
+                // the same AI image path as a photographed bill.
+                $pageImage = null;
+                try {
+                    $pageImage = PdfImageExtractor::largestImage($originalBytes);
+                } catch (\Throwable) {
+                    $pageImage = null;
+                }
+                if ($pageImage !== null) {
+                    $image = $this->prepareImageBytes($pageImage['bytes'], $pageImage['mime'], 'szamla.jpg');
+                    $pdfText = null;
+                } elseif (PdfTextExtractor::isEncrypted($originalBytes)) {
+                    abort(response()->json([
+                        'message' => 'Ez a PDF jelszóval védett, ezért nem tudtam megnyitni. Töltsd fel védelem nélkül, vagy fotózd le a számlát. A havi kereted nem fogyott.',
+                        'code' => 'PDF_ENCRYPTED',
+                        'usage' => $this->usage($household),
+                    ], 422));
+                } else {
+                    abort(response()->json([
+                        'message' => 'Ebből a PDF-ből sem szöveget, sem oldalképet nem tudtam kiolvasni. Fotózd le a számlát, vagy rögzítsd kézzel — a havi kereted nem fogyott.',
+                        'code' => 'PDF_TEXT_NOT_EXTRACTABLE',
+                        'usage' => $this->usage($household),
+                    ], 422));
+                }
             }
             $storedBytes = $originalBytes;
             $mime = 'application/pdf';
@@ -190,7 +211,7 @@ class UtilityDocumentService
         });
 
         try {
-            $result = $isPdf
+            $result = $isPdf && $pdfText !== null
                 ? $this->client->chatJson([
                     ['role' => 'user', 'content' => $this->prompt()."\n\nA számla szövege:\n".$pdfText],
                 ], ['model' => $this->model()])
@@ -481,10 +502,21 @@ class UtilityDocumentService
      */
     private function prepareImage(UploadedFile $file, string $originalBytes, string $originalName): array
     {
+        return $this->prepareImageBytes(
+            $originalBytes,
+            (string) $file->getMimeType(),
+            $originalName,
+            strtolower($file->getClientOriginalExtension() ?: 'jpg'),
+        );
+    }
+
+    /** @return array{bytes:string, mime:string, extension:string, originalName:string} */
+    private function prepareImageBytes(string $originalBytes, string $mime, string $originalName, string $extension = 'jpg'): array
+    {
         $fallback = [
             'bytes' => $originalBytes,
-            'mime' => (string) $file->getMimeType(),
-            'extension' => strtolower($file->getClientOriginalExtension() ?: 'jpg'),
+            'mime' => $mime,
+            'extension' => $extension,
             'originalName' => $originalName,
         ];
         if (! extension_loaded('gd') || $originalBytes === '') {
