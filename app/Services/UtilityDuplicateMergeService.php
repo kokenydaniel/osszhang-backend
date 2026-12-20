@@ -90,13 +90,17 @@ class UtilityDuplicateMergeService
             $this->assertNoLinkConflicts($keep, $duplicate, $keepResolved, $duplicateResolved);
 
             $extractions = $this->linkedExtractions($household, $keep, $duplicate);
-            if ($extractions->count() > 1) {
-                throw new \InvalidArgumentException(
-                    'Mindkét tételhez külön számladokumentum tartozik, ezért az összevonás az egyik dokumentumot elveszítené. '
-                    .'Előbb távolítsd el az egyik dokumentum kapcsolását, vagy tartsd meg mindkét tételt.'
-                );
-            }
-            $extraction = $extractions->first();
+            // A bill can carry an older extraction link beside its
+            // primary document (for example the same PDF attached
+            // first without a meter, then again with the chosen
+            // meter). The list only exposes the primary document,
+            // so counting extraction rows here made a one-document
+            // December bill look like two conflicting documents.
+            // Preserve every link on the kept bill instead of
+            // refusing: same-hash links are the same document, and
+            // different documents both stay attached and visible
+            // through the bill's document count.
+            $extraction = $this->primaryExtraction($keep, $duplicate, $extractions);
 
             $attachments = Attachment::query()
                 ->where('household_id', $household->id)
@@ -140,8 +144,10 @@ class UtilityDuplicateMergeService
             $this->crypto->persistUtility($keep, $household, $merged);
             $keep->save();
 
-            if ($extraction !== null && (int) ($extraction->utility_id ?? 0) !== $keepId) {
-                $extraction->update(['utility_id' => $keepId]);
+            foreach ($extractions as $linkedExtraction) {
+                if ((int) ($linkedExtraction->utility_id ?? 0) !== $keepId) {
+                    $linkedExtraction->update(['utility_id' => $keepId]);
+                }
             }
             foreach ($attachments as $attachment) {
                 if ((int) $attachment->attachable_id === $duplicateId) {
@@ -315,6 +321,25 @@ class UtilityDuplicateMergeService
                 'A két tétel költsége két különböző személyt terhel, ezért nem vonhatók össze.'
             );
         }
+    }
+
+    /**
+     * Primary document after the merge: the kept bill's primary
+     * wins, then the duplicate's primary, then the oldest link.
+     * All other links stay attached to the kept bill as well.
+     */
+    private function primaryExtraction(Utility $keep, Utility $duplicate, $extractions): ?UtilityDocumentExtraction
+    {
+        foreach ([$keep, $duplicate] as $bill) {
+            if (! empty($bill->utility_document_extraction_id)) {
+                $primary = $extractions->firstWhere('id', (int) $bill->utility_document_extraction_id);
+                if ($primary !== null) {
+                    return $primary;
+                }
+            }
+        }
+
+        return $extractions->sortBy('id')->first();
     }
 
     /**
