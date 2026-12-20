@@ -4,6 +4,8 @@ namespace App\Services\Formatters;
 
 use App\Models\Household;
 use App\Models\Utility;
+use App\Models\Attachment;
+use App\Models\UtilityDocumentExtraction;
 use App\Models\UtilitySettlement;
 use App\Support\UtilitiesSettings;
 use App\Support\UtilityAgentFields;
@@ -12,6 +14,14 @@ use App\Support\UtilitySplitParticipants;
 
 class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
 {
+    /**
+     * Per-household document index, loaded once per request so a
+     * bill list does not query documents bill by bill.
+     *
+     * @var array<int, array{extractions: array<int, array>, attachments: array<int, array>}>|null
+     */
+    private ?array $documentIndex = null;
+
     public function utilityLegacy(Utility $u): array
     {
         return [
@@ -138,6 +148,7 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
     public function formatUtility(Utility $u, Household $household): array
     {
         $s = $this->utilityResolved($u, $household);
+        $documents = $this->billDocuments($u, $household);
 
         return [
             'id' => $u->id,
@@ -162,9 +173,98 @@ class UtilityRecordFormatter extends AbstractEncryptedRecordFormatter
             'serviceId' => isset($u->utility_service_id) ? (int) $u->utility_service_id : null,
             'meterId' => isset($u->meter_id) ? (int) $u->meter_id : null,
             ...UtilityAgentFields::normalizeBillFields($s),
-            'documentExtractionId' => isset($u->utility_document_extraction_id)
-                ? (int) $u->utility_document_extraction_id
-                : null,
+            // Primary document plus every linked document. A bill
+            // can carry an older hidden extraction link beside the
+            // primary one; the merge check sees all of them, so the
+            // display must too. Same content hash counts once.
+            'documentExtractionId' => $documents['primaryId'],
+            'documentExtractionIds' => $documents['extractionIds'],
+            'documentCount' => $documents['count'],
+        ];
+    }
+
+    /**
+     * Documents linked to a bill by its primary column, by an
+     * extraction's own bill link, or by a plain attachment.
+     *
+     * @return array{primaryId: ?int, extractionIds: int[], count: int}
+     */
+    private function billDocuments(Utility $u, Household $household): array
+    {
+        $index = $this->documentIndex($household);
+        $primaryId = isset($u->utility_document_extraction_id)
+            ? (int) $u->utility_document_extraction_id
+            : null;
+
+        $extractions = [];
+        foreach ($index['extractions'] as $extraction) {
+            if ($extraction['utility_id'] === (int) $u->id || $extraction['id'] === $primaryId) {
+                $extractions[$extraction['id']] = $extraction;
+            }
+        }
+        if ($primaryId !== null && ! isset($extractions[$primaryId])) {
+            // Stale or foreign primary link: do not claim a document
+            // the merge check would not find in this household.
+            $primaryId = null;
+        }
+        if ($primaryId === null && $extractions !== []) {
+            $primaryId = min(array_keys($extractions));
+        }
+
+        $identities = [];
+        foreach ($extractions as $extraction) {
+            $identities[$extraction['content_hash'] !== ''
+                ? 'hash:'.$extraction['content_hash']
+                : 'extraction:'.$extraction['id']] = true;
+        }
+        $referencedAttachments = array_filter(array_column($extractions, 'attachment_id'));
+        foreach ($index['attachments'] as $attachment) {
+            if ($attachment['attachable_id'] === (int) $u->id
+                && ! in_array($attachment['id'], $referencedAttachments, true)) {
+                $identities['attachment:'.$attachment['id']] = true;
+            }
+        }
+
+        $extractionIds = array_map('intval', array_keys($extractions));
+        sort($extractionIds);
+
+        return [
+            'primaryId' => $primaryId,
+            'extractionIds' => $extractionIds,
+            'count' => count($identities),
+        ];
+    }
+
+    /** @return array{extractions: array<int, array>, attachments: array<int, array>} */
+    private function documentIndex(Household $household): array
+    {
+        if (isset($this->documentIndex[$household->id])) {
+            return $this->documentIndex[$household->id];
+        }
+
+        $extractions = UtilityDocumentExtraction::query()
+            ->where('household_id', $household->id)
+            ->get(['id', 'utility_id', 'attachment_id', 'content_hash'])
+            ->map(fn (UtilityDocumentExtraction $e) => [
+                'id' => (int) $e->id,
+                'utility_id' => $e->utility_id !== null ? (int) $e->utility_id : null,
+                'attachment_id' => $e->attachment_id !== null ? (int) $e->attachment_id : null,
+                'content_hash' => (string) ($e->content_hash ?? ''),
+            ])
+            ->all();
+        $attachments = Attachment::query()
+            ->where('household_id', $household->id)
+            ->where('attachable_type', (new Utility)->getMorphClass())
+            ->get(['id', 'attachable_id'])
+            ->map(fn (Attachment $a) => [
+                'id' => (int) $a->id,
+                'attachable_id' => (int) $a->attachable_id,
+            ])
+            ->all();
+
+        return $this->documentIndex[$household->id] = [
+            'extractions' => $extractions,
+            'attachments' => $attachments,
         ];
     }
 

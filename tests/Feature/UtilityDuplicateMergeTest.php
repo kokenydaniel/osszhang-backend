@@ -55,7 +55,7 @@ class UtilityDuplicateMergeTest extends TestCase
         ])->assertCreated()->json();
     }
 
-    private function attachDocument(Household $household, User $user, int $billId): UtilityDocumentExtraction
+    private function attachDocument(Household $household, User $user, int $billId, ?string $contentHash = null, bool $makePrimary = true): UtilityDocumentExtraction
     {
         $extraction = UtilityDocumentExtraction::create([
             'household_id' => $household->id,
@@ -66,11 +66,14 @@ class UtilityDuplicateMergeTest extends TestCase
             'mime' => 'application/pdf',
             'size_bytes' => 1234,
             'scan_status' => 'clean',
+            'content_hash' => $contentHash,
         ]);
-        Utility::whereKey($billId)->update([
-            'utility_document_extraction_id' => $extraction->id,
-        ]);
-        Attachment::create([
+        if ($makePrimary) {
+            Utility::whereKey($billId)->update([
+                'utility_document_extraction_id' => $extraction->id,
+            ]);
+        }
+        $attachment = Attachment::create([
             'household_id' => $household->id,
             'uploaded_by' => $user->id,
             'attachable_type' => Utility::class,
@@ -82,6 +85,7 @@ class UtilityDuplicateMergeTest extends TestCase
             'size_bytes' => 1234,
             'scan_status' => 'clean',
         ]);
+        $extraction->update(['attachment_id' => $attachment->id]);
 
         return $extraction;
     }
@@ -375,27 +379,114 @@ class UtilityDuplicateMergeTest extends TestCase
         $this->assertSame($service['id'], $bill['serviceId']);
     }
 
-    public function test_both_documents_or_conflicting_meter_are_rejected(): void
+    public function test_hidden_same_document_link_on_kept_bill_does_not_block_december_merge(): void
+    {
+        [$household, $editor] = $this->householdWithEditor();
+        $partner = $this->makeUser($household, ['role' => 'editor']);
+        $meter = $this->createMeter();
+
+        // December scenario: the kept Dec 28 bill shows one attached
+        // document, but an older extraction of the same PDF (first
+        // attached without a meter, then again with the meter) is
+        // still linked beside the primary one. The paid duplicate
+        // has no document at all.
+        $keep = $this->createBill(['meterId' => $meter['id']]);
+        $hash = hash('sha256', 'same-december-pdf');
+        $older = $this->attachDocument($household, $editor, $keep['id'], $hash);
+        $primary = $this->attachDocument($household, $editor, $keep['id'], $hash);
+        $duplicate = $this->createBill([
+            'dueDate' => '2026-12-30',
+            'paidDate' => '2026-12-12',
+            'paidByUserId' => $partner->id,
+        ]);
+
+        // Display and merge check agree: one document, two links.
+        $listed = collect($this->getJson('/api/utilities')->assertOk()->json('bills'))
+            ->firstWhere('id', $keep['id']);
+        $this->assertSame($primary->id, $listed['documentExtractionId']);
+        $this->assertSame([$older->id, $primary->id], $listed['documentExtractionIds']);
+        $this->assertSame(1, $listed['documentCount']);
+
+        $merged = $this->merge($keep['id'], $duplicate['id'])->assertOk()->json();
+        $this->assertSame('2026-12-12', $merged['bill']['paidDate']);
+        $this->assertSame($primary->id, $merged['bill']['documentExtractionId']);
+        $this->assertSame(1, $merged['bill']['documentCount']);
+        $this->assertSame($keep['id'], $older->fresh()->utility_id);
+        $this->assertSame($keep['id'], $primary->fresh()->utility_id);
+        $this->assertCount(1, $this->getJson('/api/utilities')->assertOk()->json('bills'));
+
+        $undone = $this->postJson('/api/utilities/merges/'.$merged['mergeId'].'/undo')
+            ->assertOk()->json();
+        $this->assertSame($duplicate['id'], $undone['restoredBill']['id']);
+        $this->assertSame(0, $undone['restoredBill']['documentCount']);
+        $this->assertSame($keep['id'], $older->fresh()->utility_id);
+        $this->assertSame($keep['id'], $primary->fresh()->utility_id);
+    }
+
+    public function test_different_documents_on_both_bills_are_preserved_and_undo_restores_them(): void
     {
         [$household, $editor] = $this->householdWithEditor();
 
         $keep = $this->createBill();
-        $duplicate = $this->createBill();
-        $this->attachDocument($household, $editor, $keep['id']);
-        $this->attachDocument($household, $editor, $duplicate['id']);
+        $keepDocument = $this->attachDocument(
+            $household, $editor, $keep['id'], hash('sha256', 'keep-pdf'),
+        );
+        $duplicate = $this->createBill([
+            'dueDate' => '2026-12-30',
+            'paidDate' => '2026-12-12',
+        ]);
+        // Hidden link only: extraction points at the duplicate, but
+        // it is not the duplicate's primary document column.
+        $duplicateDocument = $this->attachDocument(
+            $household, $editor, $duplicate['id'], hash('sha256', 'duplicate-pdf'), makePrimary: false,
+        );
 
-        $this->merge($keep['id'], $duplicate['id'])
-            ->assertUnprocessable()
-            ->assertJsonPath('message', fn ($message) => str_contains($message, 'külön számladokumentum'));
+        $listed = collect($this->getJson('/api/utilities')->assertOk()->json('bills'))
+            ->keyBy('id');
+        $this->assertSame(1, $listed[$keep['id']]['documentCount']);
+        $this->assertSame(1, $listed[$duplicate['id']]['documentCount']);
+        $this->assertSame($duplicateDocument->id, $listed[$duplicate['id']]['documentExtractionId']);
 
+        $merged = $this->merge($keep['id'], $duplicate['id'])->assertOk()->json();
+        $this->assertSame($keepDocument->id, $merged['bill']['documentExtractionId']);
+        $this->assertSame(2, $merged['bill']['documentCount']);
+        $this->assertSame(
+            [$keepDocument->id, $duplicateDocument->id],
+            $merged['bill']['documentExtractionIds'],
+        );
+        $this->assertSame($keep['id'], $keepDocument->fresh()->utility_id);
+        $this->assertSame($keep['id'], $duplicateDocument->fresh()->utility_id);
+        $this->assertSame(
+            2,
+            Attachment::where('attachable_id', $keep['id'])->count(),
+        );
+
+        $undone = $this->postJson('/api/utilities/merges/'.$merged['mergeId'].'/undo')
+            ->assertOk()->json();
+        $this->assertSame(1, $undone['bill']['documentCount']);
+        $this->assertSame(1, $undone['restoredBill']['documentCount']);
+        $this->assertSame($keep['id'], $keepDocument->fresh()->utility_id);
+        $this->assertSame($duplicate['id'], $duplicateDocument->fresh()->utility_id);
+        $this->assertSame(
+            1,
+            Attachment::where('attachable_id', $duplicate['id'])->count(),
+        );
+    }
+
+    public function test_conflicting_meter_is_rejected_with_visible_message(): void
+    {
+        $this->householdWithEditor();
         $meterA = $this->createMeter('Gázóra otthon');
         $meterB = $this->createMeter('Gázóra nyaraló');
         $keepMeter = $this->createBill(['meterId' => $meterA['id']]);
         $duplicateMeter = $this->createBill(['meterId' => $meterB['id']]);
-        $this->merge($keepMeter['id'], $duplicateMeter['id'])->assertUnprocessable();
+
+        $this->merge($keepMeter['id'], $duplicateMeter['id'])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', fn ($message) => str_contains($message, 'különböző órához'));
 
         $this->assertSame(0, UtilityBillMerge::count());
-        $this->assertCount(4, $this->getJson('/api/utilities')->assertOk()->json('bills'));
+        $this->assertCount(2, $this->getJson('/api/utilities')->assertOk()->json('bills'));
     }
 
     public function test_undo_refuses_to_overwrite_edits_made_after_the_merge(): void
