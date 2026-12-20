@@ -39,8 +39,9 @@ use Illuminate\Support\Str;
  * or configuration failures never consume it. Successful values are
  * kept only in a household-encrypted cache keyed by the file hash, so
  * re-uploading the same document neither duplicates a bill nor
- * consumes allowance again. Existing bills are matched before the
- * caller decides; linking is transactional, audited and reversible.
+ * consumes allowance again. The caller explicitly chooses the bill
+ * and meter (or no meter); extraction never guesses a target bill.
+ * Linking is transactional, audited and reversible.
  *
  * PDFs: text is extracted locally (PdfTextExtractor, incl. ToUnicode
  * subset fonts) and only that text is sent. A scanned/image PDF falls
@@ -344,26 +345,32 @@ class UtilityDocumentService
         }
 
         $context = $this->validatedContext($household, $options);
-        $serviceId = $context['serviceId'] ?? ($bill->utility_service_id !== null ? (int) $bill->utility_service_id : null);
-        $meterId = $context['meterId'] ?? ($bill->meter_id !== null ? (int) $bill->meter_id : null);
+        $meterChosen = array_key_exists('meterId', $options);
+        $serviceChosen = array_key_exists('serviceId', $options);
+        $meterId = $meterChosen
+            ? $context['meterId']
+            : ($bill->meter_id !== null ? (int) $bill->meter_id : null);
+        $serviceId = $serviceChosen
+            ? $context['serviceId']
+            : ($bill->utility_service_id !== null ? (int) $bill->utility_service_id : null);
+        if ($meterChosen && $meterId === null && ! $serviceChosen) {
+            // Explicit "no meter": the bill is not watched through a
+            // contract either. The document still attaches to the bill.
+            $serviceId = null;
+        }
         if ($meterId !== null && $serviceId === null) {
             $meterServiceId = Meter::query()->where('household_id', $household->id)
                 ->whereKey($meterId)->value('utility_service_id');
             $serviceId = $meterServiceId !== null ? (int) $meterServiceId : null;
         }
         if ($user->role === HouseholdRole::PARTIAL) {
-            // A partial participant may attach their document to their
-            // own/shared item, but may not reassign the contract/meter
-            // for everyone else.
-            $serviceId = $bill->utility_service_id !== null ? (int) $bill->utility_service_id : null;
-            $meterId = $bill->meter_id !== null ? (int) $bill->meter_id : null;
-        }
-        if ($bill->utility_service_id !== null && $serviceId !== null
-            && (int) $bill->utility_service_id !== $serviceId) {
-            abort(409, 'Ez a tétel már egy másik szerződéshez tartozik. Előbb ott válaszd le, vagy válassz másik tételt.');
-        }
-        if ($bill->meter_id !== null && $meterId !== null && (int) $bill->meter_id !== $meterId) {
-            abort(409, 'Ez a tétel már egy másik órához tartozik. Előbb ott válaszd le, vagy válassz másik tételt.');
+            $privateOwner = $resolved['privateOwnerUserId'] ?? null;
+            if ($privateOwner === null || (int) $privateOwner !== (int) $user->id) {
+                // Shared item: a partial participant attaches the
+                // document but cannot reassign meter/contract for others.
+                $serviceId = $bill->utility_service_id !== null ? (int) $bill->utility_service_id : null;
+                $meterId = $bill->meter_id !== null ? (int) $bill->meter_id : null;
+            }
         }
 
         $cached = $this->decryptPayload($household, $extraction->encrypted_payload);
@@ -393,6 +400,31 @@ class UtilityDocumentService
             }
 
             $resolvedBill = $this->crypto->utilityResolved($lockedBill, $household);
+            $createdServiceId = null;
+            $meterPreviousServiceId = $meterId !== null
+                ? Meter::query()->where('household_id', $household->id)->whereKey($meterId)->value('utility_service_id')
+                : null;
+            if ($meterId !== null && $serviceId === null && $user->role !== HouseholdRole::PARTIAL) {
+                // The user explicitly chose this meter. Create the
+                // behind-the-scenes contract from that meter so the
+                // agent can watch consumption, weather, forecast,
+                // quota, tariff and anomalies for attached bills.
+                $meter = Meter::query()->where('household_id', $household->id)
+                    ->whereKey($meterId)->lockForUpdate()->first();
+                if ($meter !== null) {
+                    $meterFields = $this->crypto->meterResolved($meter, $household);
+                    $created = $this->services->create($household, [
+                        'name' => (string) ($resolvedBill['type'] ?? $meterFields['name'] ?? 'Közmű'),
+                        'serviceType' => (string) ($meterFields['serviceType'] ?? 'other'),
+                        'propertyLabel' => $meterFields['location'] ?? null,
+                        'unit' => $meterFields['unit'] ?? null,
+                        'meterIds' => [$meter->id],
+                        'billIds' => [],
+                    ]);
+                    $serviceId = (int) $created['id'];
+                    $createdServiceId = $serviceId;
+                }
+            }
             $service = $serviceId !== null
                 ? UtilityServiceRecord::query()->where('household_id', $household->id)
                     ->whereKey($serviceId)->lockForUpdate()->first()
@@ -406,6 +438,8 @@ class UtilityDocumentService
                 'serviceRecordId' => $service?->id,
                 'serviceFields' => $service !== null ? $this->services->fields($service, $household) : null,
                 'serviceType' => $service?->service_type,
+                'createdServiceId' => $createdServiceId,
+                'meterPreviousServiceId' => $meterPreviousServiceId !== null ? (int) $meterPreviousServiceId : null,
             ];
 
             $merged = $previous['billFields'];
@@ -549,6 +583,15 @@ class UtilityDocumentService
                 $lockedBill->utility_document_extraction_id = null;
             }
             $lockedBill->save();
+            if (is_array($previous) && ($previous['createdServiceId'] ?? null) !== null
+                && ($previous['meterId'] ?? null) === null) {
+                // Undo of a user-chosen meter that created the contract:
+                // unlink the meter again; keep the empty contract record
+                // rather than deleting data.
+                Meter::query()->where('household_id', $household->id)
+                    ->where('utility_service_id', (int) $previous['createdServiceId'])
+                    ->update(['utility_service_id' => $previous['meterPreviousServiceId'] ?? null]);
+            }
 
             if ($locked->attachment_id !== null) {
                 Attachment::query()->whereKey($locked->attachment_id)->delete();
@@ -594,16 +637,13 @@ class UtilityDocumentService
         array $context,
         bool $cached,
     ): array {
-        $matches = $this->matches($household, $user, $fields, $context, $extraction);
-        $exact = array_values(array_filter($matches, fn (array $m) => $m['matchLevel'] === 'exact'));
+        // No automatic target guessing: the user chooses the bill and
+        // meter in the UI before upload. Extraction only returns the
+        // document fields and whether this exact file is already linked.
+        $matches = [];
         $alreadyLinked = $extraction->status === UtilityDocumentExtraction::STATUS_ATTACHED
-            && $extraction->utility_id !== null
-            && collect($matches)->contains(
-                fn (array $m) => (int) $m['utilityId'] === (int) $extraction->utility_id,
-            );
-        $recommended = ! $alreadyLinked && count($exact) === 1
-            ? (int) $exact[0]['utilityId']
-            : null;
+            && $extraction->utility_id !== null;
+        $recommended = null;
 
         return [
             'extractionId' => $extraction->id,
@@ -617,7 +657,7 @@ class UtilityDocumentService
             'linkedUtilityId' => $alreadyLinked ? (int) $extraction->utility_id : null,
             'matches' => $matches,
             'recommendedUtilityId' => $recommended,
-            'requiresChoice' => ! $alreadyLinked && $recommended === null,
+            'requiresChoice' => false,
         ];
     }
 
