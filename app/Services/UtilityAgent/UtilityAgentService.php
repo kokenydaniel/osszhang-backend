@@ -17,6 +17,7 @@ use App\Services\PushNotifications\PushNotificationService;
 use App\Services\PushNotifications\PushPayload;
 use App\Services\PushNotifications\PushSender;
 use App\Support\HouseholdRole;
+use App\Support\UtilityAgentFields;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 
@@ -336,8 +337,9 @@ class UtilityAgentService
     {
         foreach ($bills as $bill) {
             $periodMonth = substr((string) ($bill['periodEnd'] ?? $bill['dueDate'] ?? ''), 0, 7);
-            if ($periodMonth === $month && ($bill['consumptionQuantity'] ?? null) !== null) {
-                return (float) $bill['consumptionQuantity'];
+            $actual = UtilityAgentFields::actualConsumptionQuantity($bill);
+            if ($periodMonth === $month && $actual !== null) {
+                return $actual;
             }
         }
 
@@ -353,7 +355,7 @@ class UtilityAgentService
         ?array $weather,
     ): ?array {
         $consumptions = array_values(array_filter(
-            array_map(fn (array $b) => $b['consumptionQuantity'], $bills),
+            array_map(fn (array $b) => UtilityAgentFields::actualConsumptionQuantity($b), $bills),
             fn ($v) => $v !== null && $v > 0,
         ));
         $amounts = array_values(array_filter(
@@ -498,12 +500,13 @@ class UtilityAgentService
         $used = 0.0;
         $counted = 0;
         foreach ($bills as $bill) {
-            if (($bill['consumptionQuantity'] ?? null) === null) {
+            $actual = UtilityAgentFields::actualConsumptionQuantity($bill);
+            if ($actual === null) {
                 continue;
             }
             $date = (string) ($bill['periodEnd'] ?? $bill['dueDate'] ?? '');
             if ($date >= $periodStart->format('Y-m-d') && $date <= $monthEnd->format('Y-m-d')) {
-                $used += (float) $bill['consumptionQuantity'];
+                $used += $actual;
                 $counted++;
             }
         }
@@ -513,7 +516,7 @@ class UtilityAgentService
 
         $remaining = round($limit - $used, 2);
         $consumptions = array_values(array_filter(
-            array_map(fn (array $b) => $b['consumptionQuantity'], $bills),
+            array_map(fn (array $b) => UtilityAgentFields::actualConsumptionQuantity($b), $bills),
             fn ($v) => $v !== null && $v > 0,
         ));
         $avgMonthly = $consumptions !== [] ? self::median(array_slice($consumptions, -6)) : null;
@@ -558,14 +561,15 @@ class UtilityAgentService
         $anomalies = [];
         $withConsumption = array_values(array_filter(
             $bills,
-            fn (array $b) => ($b['consumptionQuantity'] ?? null) !== null && $b['consumptionQuantity'] > 0,
+            fn (array $b) => (UtilityAgentFields::actualConsumptionQuantity($b) ?? 0) > 0,
         ));
 
         if (count($withConsumption) >= 4) {
             $latest = $withConsumption[array_key_last($withConsumption)];
             $previous = array_slice($withConsumption, 0, -1);
-            $median = self::median(array_map(fn (array $b) => (float) $b['consumptionQuantity'], array_slice($previous, -6)));
-            if ($median > 0 && abs($latest['consumptionQuantity'] / $median - 1) > 0.4) {
+            $median = self::median(array_map(fn (array $b) => UtilityAgentFields::actualConsumptionQuantity($b) ?? 0.0, array_slice($previous, -6)));
+            $latestActual = UtilityAgentFields::actualConsumptionQuantity($latest) ?? 0.0;
+            if ($median > 0 && abs($latestActual / $median - 1) > 0.4) {
                 $unitPrice = $fields['overLimitUnitPrice'] ?? $fields['discountedUnitPrice']
                     ?? $latest['overLimitUnitPrice'] ?? $latest['discountedUnitPrice'] ?? null;
                 $anomalies[] = [
@@ -573,13 +577,13 @@ class UtilityAgentService
                     'title' => 'Szokatlan fogyasztás',
                     'summary' => sprintf(
                         'A legutóbbi fogyasztás %s %s, a korábbi medián %s %s (%+d%%).',
-                        $this->num((float) $latest['consumptionQuantity']), $latest['consumptionUnit'] ?? $fields['unit'] ?? '',
+                        $this->num($latestActual), $latest['consumptionUnit'] ?? $fields['unit'] ?? '',
                         $this->num($median), $latest['consumptionUnit'] ?? $fields['unit'] ?? '',
-                        (int) round(($latest['consumptionQuantity'] / $median - 1) * 100),
+                        (int) round(($latestActual / $median - 1) * 100),
                     ),
                     'financialImpact' => $unitPrice === null
                         ? null
-                        : round(abs($latest['consumptionQuantity'] - $median) * $unitPrice, 2),
+                        : round(abs($latestActual - $median) * $unitPrice, 2),
                     'confidence' => 0.7,
                     'source' => 'Saját számlák fogyasztása',
                     'sourceDate' => $latest['periodEnd'] ?? $latest['dueDate'],

@@ -988,6 +988,7 @@ class UtilityService
                 'settlementMode' => $source['settlementMode'] ?? null,
                 'advanceAmount' => $source['advanceAmount'] ?? null,
                 'baseFee' => $source['baseFee'] ?? null,
+                'discountedLimit' => $source['discountedLimit'] ?? null,
                 'discountedUnitPrice' => $source['discountedUnitPrice'] ?? null,
                 'overLimitUnitPrice' => $source['overLimitUnitPrice'] ?? null,
                 'consumptionUnit' => $source['consumptionUnit'] ?? null,

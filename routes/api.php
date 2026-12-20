@@ -233,6 +233,8 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
                 ->middleware('throttle:ai-generate');
             Route::post('/utilities/documents/{id}/attach', [UtilityDocumentController::class, 'attach'])
                 ->whereNumber('id');
+            Route::post('/utilities/documents/{id}/undo-link', [UtilityDocumentController::class, 'undoLink'])
+                ->whereNumber('id');
         });
         Route::get('/utilities/agent/overview', [UtilityAgentController::class, 'overview']);
         Route::post('/utilities/agent/tasks/{id}/approve', [UtilityAgentController::class, 'approve'])->whereNumber('id');

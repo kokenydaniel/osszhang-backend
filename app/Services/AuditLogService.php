@@ -119,6 +119,8 @@ class AuditLogService
             'sharing.changed' => 'Megosztási szabályok megváltoztak.',
             'attachment.uploaded' => 'Fájl feltöltve.',
             'attachment.deleted' => 'Fájl törölve.',
+            'utility_document.linked' => 'Számladokumentum meglévő rezsitételhez kapcsolva.',
+            'utility_document.unlinked' => 'Számladokumentum kapcsolása visszavonva.',
             'business_document.uploaded' => 'Vállalkozási dokumentum feltöltve.',
             'business_document.deleted' => 'Vállalkozási dokumentum törölve.',
             default => 'Esemény rögzítve.',
