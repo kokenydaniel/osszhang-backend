@@ -494,23 +494,41 @@ class UtilityAgentTest extends TestCase
         $this->assertStringContainsString('Gazszamla', (string) $this->fakeClient->lastPrompt);
         $this->assertStringContainsString('hagyd figyelmen kívül', (string) $this->fakeClient->lastPrompt);
 
-        // Legacy CP1250-encoded Hungarian text must not 500.
+        // Legacy single-byte Hungarian text must not 500. (The encoding
+        // name 'CP1250' itself is invalid in some mbstring builds.)
         $legacy = $this->textPdf(mb_convert_encoding(
             'Gázszámla elszámolási időszak fizetendő 21000 Ft fogyasztás ő ű határidő 2026-12-15',
-            'CP1250',
+            'ISO-8859-2',
             'UTF-8',
         ));
         $this->postJson('/api/utilities/documents/extract', [
             'file' => UploadedFile::fake()->createWithContent('regi.pdf', $legacy),
         ])->assertOk()->assertJsonPath('usage.used', 2);
 
-        // Scanned/image-only PDF: no text, honest 422, no AI call, no usage.
-        $scanned = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF";
+        // Scanned/image PDF: embedded page image goes through AI image
+        // reading and only the successful extraction counts.
+        $img = imagecreatetruecolor(200, 100);
+        imagefill($img, 0, 0, imagecolorallocate($img, 255, 255, 255));
+        ob_start();
+        imagejpeg($img, null, 85);
+        $jpeg = ob_get_clean();
+        imagedestroy($img);
+        $imageStream = '<< /Length '.strlen($jpeg)
+            .' /Type /XObject /Subtype /Image /Width 200 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode >>'
+            ."\nstream\n".$jpeg."\nendstream";
+        $scanned = "%PDF-1.4\n1 0 obj\n{$imageStream}\nendobj\n%%EOF";
         $this->postJson('/api/utilities/documents/extract', [
             'file' => UploadedFile::fake()->createWithContent('szkennelt.pdf', $scanned),
+        ])->assertOk()->assertJsonPath('usage.used', 3);
+        $this->assertSame(1, $this->fakeClient->imageCalls);
+
+        // PDF with neither text nor image: honest 422, no AI call, no usage.
+        $empty = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF";
+        $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->createWithContent('ures.pdf', $empty),
         ])->assertStatus(422)
             ->assertJsonPath('code', 'PDF_TEXT_NOT_EXTRACTABLE')
-            ->assertJsonPath('usage.used', 2);
+            ->assertJsonPath('usage.used', 3);
         $this->assertSame(2, $this->fakeClient->textCalls);
 
         // Wrong type is rejected by content sniffing.
