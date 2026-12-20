@@ -839,9 +839,8 @@ class UtilityAgentTest extends TestCase
             ->assertJsonPath('cached', false)
             ->assertJsonPath('alreadyLinked', false)
             ->assertJsonPath('requiresChoice', false)
-            ->assertJsonPath('recommendedUtilityId', $bill['id'])
-            ->assertJsonPath('matches.0.utilityId', $bill['id'])
-            ->assertJsonPath('matches.0.matchLevel', 'exact')
+            ->assertJsonPath('recommendedUtilityId', null)
+            ->assertJsonPath('matches', [])
             ->assertJsonPath('fields.consumptionQuantity', null)
             ->assertJsonPath('fields.advanceQuantity', 195)
             ->assertJsonPath('usage.used', 1);
@@ -923,7 +922,7 @@ class UtilityAgentTest extends TestCase
             ->assertJsonPath('services.0.advanceAmount', 19000);
     }
 
-    public function test_document_multiple_exact_matches_and_no_match_require_explicit_choice(): void
+    public function test_document_extraction_never_guesses_target_and_user_chooses_between_identical_bills(): void
     {
         $this->householdWithEditor();
         $first = $this->createBill(['total' => 21000, 'dueDate' => '2026-12-15']);
@@ -934,13 +933,21 @@ class UtilityAgentTest extends TestCase
             'file' => UploadedFile::fake()->image('szamla.jpg', 800, 1000),
         ])->assertOk()
             ->assertJsonPath('recommendedUtilityId', null)
-            ->assertJsonPath('requiresChoice', true)
+            ->assertJsonPath('requiresChoice', false)
+            ->assertJsonPath('matches', [])
             ->json();
-        $this->assertCount(2, $response['matches']);
-        $this->assertSame(
-            [$second['id'], $first['id']],
-            array_column($response['matches'], 'utilityId'),
-        );
+        // Two identical December-style bills: only the user's explicit
+        // utilityId decides, here the second one, with no meter.
+        $this->postJson('/api/utilities/documents/'.$response['extractionId'].'/attach', [
+            'utilityId' => $second['id'],
+            'meterId' => null,
+            'serviceId' => null,
+            'fields' => $response['fields'],
+        ])->assertOk()
+            ->assertJsonPath('bill.id', $second['id'])
+            ->assertJsonPath('bill.meterId', null)
+            ->assertJsonPath('bill.serviceId', null);
+        $this->assertSame(2, Utility::count());
 
         $this->fakeClient->content = $this->documentContent([
             'total' => 12345,
@@ -953,7 +960,7 @@ class UtilityAgentTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('matches', [])
             ->assertJsonPath('recommendedUtilityId', null)
-            ->assertJsonPath('requiresChoice', true);
+            ->assertJsonPath('requiresChoice', false);
     }
 
     public function test_document_partial_only_own_item_and_reader_cannot_modify(): void
@@ -984,9 +991,9 @@ class UtilityAgentTest extends TestCase
         $extract = $this->postJson('/api/utilities/documents/extract', [
             'file' => UploadedFile::fake()->image('kozos.jpg', 802, 1000),
         ])->assertOk()
-            ->assertJsonPath('recommendedUtilityId', $shared['id'])
+            ->assertJsonPath('recommendedUtilityId', null)
+            ->assertJsonPath('matches', [])
             ->json();
-        $this->assertCount(1, $extract['matches']);
         $this->postJson('/api/utilities/documents/'.$extract['extractionId'].'/attach', [
             'utilityId' => $private['id'],
         ])->assertNotFound();
@@ -1003,6 +1010,40 @@ class UtilityAgentTest extends TestCase
         ])->assertForbidden();
         $this->postJson('/api/utilities/documents/'.$extract['extractionId'].'/undo-link')
             ->assertForbidden();
+    }
+
+    public function test_user_chosen_meter_links_agent_without_pending_assignment(): void
+    {
+        [$household] = $this->householdWithEditor();
+        $meter = $this->postJson('/api/meters', [
+            'name' => 'Gázóra', 'unit' => 'm³', 'location' => 'Otthon',
+            'serviceType' => 'gas', 'meterRole' => 'main',
+        ])->assertCreated()->json();
+        $bill = $this->createBill(['type' => 'Gáz', 'total' => 21000, 'dueDate' => '2026-12-28']);
+        $this->fakeClient->content = $this->documentContent();
+        $extract = $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->image('gaz.jpg', 804, 1000),
+            'meterId' => $meter['id'],
+        ])->assertOk()->assertJsonPath('matches', [])->json();
+
+        $linked = $this->postJson('/api/utilities/documents/'.$extract['extractionId'].'/attach', [
+            'utilityId' => $bill['id'],
+            'meterId' => $meter['id'],
+            'serviceId' => null,
+            'fields' => $extract['fields'],
+        ])->assertOk()
+            ->assertJsonPath('bill.id', $bill['id'])
+            ->assertJsonPath('bill.meterId', $meter['id'])
+            ->json();
+        $this->assertNotNull($linked['bill']['serviceId']);
+        $overview = $this->getJson('/api/utilities/agent/overview?month=2026-12')->assertOk()->json();
+        $row = collect($overview['services'])->firstWhere('serviceId', $linked['bill']['serviceId']);
+        $this->assertNotNull($row);
+        $this->assertSame(1, $row['linkedBillCount']);
+        $this->assertArrayHasKey('forecast', $row);
+        $this->assertArrayHasKey('quota', $row);
+        $this->assertArrayHasKey('weather', $row);
+        $this->assertArrayHasKey('anomalies', $row);
     }
 
     public function test_cron_generates_tasks_pushes_once_and_checks_tariff_sources(): void
