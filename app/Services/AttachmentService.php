@@ -11,6 +11,7 @@ use App\Models\Saving;
 use App\Models\LedgerEntry;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\UtilityDocumentExtraction;
 use App\Support\HouseholdFileCipher;
 use App\Support\HouseholdFileStorage;
 use Illuminate\Database\Eloquent\Model;
@@ -81,6 +82,13 @@ class AttachmentService
 
     public function delete(Attachment $attachment, ?User $actor = null): void
     {
+        // A linked utility document shares its stored file with the
+        // extraction record; deleting the attachment alone would break
+        // undo/relink and leave the bill pointing at a missing document.
+        // Unlinking goes through the document undo endpoint instead.
+        if (UtilityDocumentExtraction::query()->where('attachment_id', $attachment->id)->exists()) {
+            abort(409, 'Ez a számladokumentum rezsitételhez van kapcsolva. A kapcsolást a számla csatolásánál tudod visszavonni.');
+        }
         $householdId = $attachment->household_id;
         $attachmentId = $attachment->id;
         $payload = $this->privatePayloadFor($attachment->attachable);

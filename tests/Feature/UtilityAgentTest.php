@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Utility;
 use App\Models\UtilityAgentReminder;
 use App\Models\UtilityAgentTask;
+use App\Models\UtilityDocumentExtraction;
 use App\Models\UtilityTariffRule;
 use App\Services\MaintenanceCronService;
 use App\Services\UtilityAgent\UtilityTariffService;
@@ -401,7 +402,8 @@ class UtilityAgentTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('fields.serviceType', 'gas')
             ->assertJsonPath('fields.total', 21000)
-            ->assertJsonPath('fields.consumptionQuantity', 196.6)
+            ->assertJsonPath('fields.consumptionQuantity', null)
+            ->assertJsonPath('fields.advanceQuantity', 196.6)
             ->assertJsonPath('uncertainFields', ['dueDate', 'meterReading'])
             ->assertJsonPath('usage.used', 1)
             ->assertJsonPath('usage.limit', 30)
@@ -420,7 +422,8 @@ class UtilityAgentTest extends TestCase
         $this->getJson('/api/utilities')->assertOk()
             ->assertJsonPath('bills.0.documentExtractionId', $extractionId);
 
-        // A different bill is a conflict; another user gets 404.
+        // A different bill is a conflict; another household editor may
+        // idempotently see the same link, but cannot move it.
         $otherBill = $this->createBill(['type' => 'Víz', 'dueDate' => '2026-12-16']);
         $this->postJson('/api/utilities/documents/'.$extractionId.'/attach', [
             'utilityId' => $otherBill['id'],
@@ -429,7 +432,7 @@ class UtilityAgentTest extends TestCase
         Sanctum::actingAs($secondEditor);
         $this->postJson('/api/utilities/documents/'.$extractionId.'/attach', [
             'utilityId' => $bill['id'],
-        ])->assertNotFound();
+        ])->assertOk()->assertJsonPath('alreadyLinked', true);
     }
 
     public function test_document_failure_and_config_error_do_not_consume_limit(): void
@@ -457,10 +460,12 @@ class UtilityAgentTest extends TestCase
         config(['openai.api_key' => 'test-key', 'utility_agent.document_monthly_limit' => 1]);
         $this->fakeClient->throw = false;
         $this->postJson('/api/utilities/documents/extract', [
-            'file' => UploadedFile::fake()->image('szamla.jpg'),
+            'file' => UploadedFile::fake()->image('szamla.jpg', 900, 1200),
         ])->assertOk()->assertJsonPath('usage.used', 1);
+        // A different document hits the cap; the same bytes would be
+        // served from the hash cache without consuming allowance.
         $this->postJson('/api/utilities/documents/extract', [
-            'file' => UploadedFile::fake()->image('szamla.jpg'),
+            'file' => UploadedFile::fake()->image('masik.jpg', 901, 1200),
         ])->assertStatus(429);
     }
 
@@ -787,12 +792,217 @@ class UtilityAgentTest extends TestCase
             $own['forecast']['expectedAmount'],
             0.01,
         );
-        // Partial members cannot use document AI or decide tasks.
+        // Partial members may use document AI only for their own items
+        // (covered below); agent task decisions stay editor-only.
         Sanctum::actingAs($partial);
+        $this->getJson('/api/utilities/documents/usage')->assertOk();
+        $this->postJson('/api/utilities/agent/tasks/1/approve')->assertForbidden();
+    }
+
+
+    public function test_document_exact_match_links_existing_bill_without_changing_money_or_split(): void
+    {
+        [$household, $editor] = $this->householdWithEditor();
+        $partner = $this->makeUser($household, ['role' => 'editor']);
+        $service = $this->createService(['advanceAmount' => 19000]);
+        $meter = $this->postJson('/api/meters', [
+            'name' => 'Gázóra', 'unit' => 'm³', 'location' => 'Otthon',
+            'serviceId' => $service['id'], 'serviceType' => 'gas', 'meterRole' => 'main',
+        ])->assertCreated()->json();
+        $split = [
+            ['userId' => $editor->id, 'percent' => 50],
+            ['userId' => $partner->id, 'percent' => 50],
+        ];
+        $bill = $this->createBill([
+            'total' => 21000,
+            'dueDate' => '2026-12-15',
+            'paidDate' => '2026-12-10',
+            'paidByUserId' => $partner->id,
+            'splitParticipants' => $split,
+        ]);
+        $this->fakeClient->content = $this->documentContent([
+            'advanceQuantity' => 195,
+            'consumptionQuantity' => 195,
+            'discountedQuantity' => 195,
+            'overLimitQuantity' => 0,
+        ]);
+        $pdf = $this->textPdf(
+            'Gaz reszszamla elszamolasi idoszak 2026-11-01 2026-11-30 fizetendo 21000 Ft '
+            .'atalany mennyiseg 195 m3 hatarido 2026-12-15'
+        );
+
+        $extract = $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->createWithContent('szamla.pdf', $pdf),
+            'serviceId' => $service['id'],
+            'meterId' => $meter['id'],
+        ])->assertOk()
+            ->assertJsonPath('cached', false)
+            ->assertJsonPath('alreadyLinked', false)
+            ->assertJsonPath('requiresChoice', false)
+            ->assertJsonPath('recommendedUtilityId', $bill['id'])
+            ->assertJsonPath('matches.0.utilityId', $bill['id'])
+            ->assertJsonPath('matches.0.matchLevel', 'exact')
+            ->assertJsonPath('fields.consumptionQuantity', null)
+            ->assertJsonPath('fields.advanceQuantity', 195)
+            ->assertJsonPath('usage.used', 1);
+        $extractionId = $extract->json('extractionId');
+
+        $linked = $this->postJson('/api/utilities/documents/'.$extractionId.'/attach', [
+            'utilityId' => $bill['id'],
+            'serviceId' => $service['id'],
+            'meterId' => $meter['id'],
+            'fields' => $extract->json('fields'),
+        ])->assertOk()
+            ->assertJsonPath('alreadyLinked', false)
+            ->assertJsonPath('undoAvailable', true)
+            ->assertJsonPath('bill.id', $bill['id'])
+            ->assertJsonPath('bill.total', 21000)
+            ->assertJsonPath('bill.paidDate', '2026-12-10')
+            ->assertJsonPath('bill.paidByUserId', $partner->id)
+            ->assertJsonPath('bill.serviceId', $service['id'])
+            ->assertJsonPath('bill.meterId', $meter['id'])
+            ->assertJsonPath('bill.periodStart', '2026-11-01')
+            ->assertJsonPath('bill.periodEnd', '2026-11-30')
+            ->assertJsonPath('bill.consumptionQuantity', null)
+            ->assertJsonPath('bill.advanceQuantity', 195)
+            ->assertJsonPath('bill.settlementMode', 'advance')
+            ->assertJsonPath('bill.advanceAmount', 20000)
+            ->assertJsonPath('bill.discountedLimit', 1729)
+            ->json();
+        $this->assertSame($split, $linked['bill']['splitParticipants']);
+        $this->assertSame(1, Utility::where('household_id', $household->id)->count());
+        $this->assertDatabaseHas('audit_logs', [
+            'household_id' => $household->id,
+            'action' => 'utility_document.linked',
+            'subject_id' => $bill['id'],
+        ]);
+        $this->getJson('/api/utilities/services')->assertOk()
+            ->assertJsonPath('services.0.advanceAmount', 20000)
+            ->assertJsonPath('services.0.discountedLimit', 1729);
+
+        // Same bytes again: cached, already linked, no AI call or usage.
+        $calls = $this->fakeClient->textCalls;
+        $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->createWithContent('masik-nev.pdf', $pdf),
+            'serviceId' => $service['id'],
+            'meterId' => $meter['id'],
+        ])->assertOk()
+            ->assertJsonPath('extractionId', $extractionId)
+            ->assertJsonPath('cached', true)
+            ->assertJsonPath('alreadyLinked', true)
+            ->assertJsonPath('linkedUtilityId', $bill['id'])
+            ->assertJsonPath('usage.used', 1);
+        $this->assertSame($calls, $this->fakeClient->textCalls);
+        $this->assertSame(1, Utility::where('household_id', $household->id)->count());
+
+        // The generic attachment delete cannot break the link/file;
+        // unlinking is the undo endpoint's job.
+        $attachmentId = UtilityDocumentExtraction::query()->findOrFail($extractionId)->attachment_id;
+        $this->deleteJson('/api/attachments/'.$attachmentId)->assertStatus(409);
+        $this->assertNotNull(UtilityDocumentExtraction::query()->findOrFail($extractionId)->attachment_id);
+
+        // Undo restores the pre-link agent/link fields and keeps money/split.
+        $undone = $this->postJson('/api/utilities/documents/'.$extractionId.'/undo-link')
+            ->assertOk()
+            ->assertJsonPath('unlinked', true)
+            ->assertJsonPath('bill.total', 21000)
+            ->assertJsonPath('bill.paidDate', '2026-12-10')
+            ->assertJsonPath('bill.serviceId', null)
+            ->assertJsonPath('bill.meterId', null)
+            ->assertJsonPath('bill.periodStart', null)
+            ->assertJsonPath('bill.advanceQuantity', null)
+            ->assertJsonPath('bill.documentExtractionId', null)
+            ->json();
+        $this->assertSame($split, $undone['bill']['splitParticipants']);
+        $this->assertDatabaseHas('audit_logs', [
+            'household_id' => $household->id,
+            'action' => 'utility_document.unlinked',
+            'subject_id' => $bill['id'],
+        ]);
+        $this->getJson('/api/utilities/services')->assertOk()
+            ->assertJsonPath('services.0.advanceAmount', 19000);
+    }
+
+    public function test_document_multiple_exact_matches_and_no_match_require_explicit_choice(): void
+    {
+        $this->householdWithEditor();
+        $first = $this->createBill(['total' => 21000, 'dueDate' => '2026-12-15']);
+        $second = $this->createBill(['total' => 21000, 'dueDate' => '2026-12-15']);
+        $this->fakeClient->content = $this->documentContent();
+
+        $response = $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->image('szamla.jpg', 800, 1000),
+        ])->assertOk()
+            ->assertJsonPath('recommendedUtilityId', null)
+            ->assertJsonPath('requiresChoice', true)
+            ->json();
+        $this->assertCount(2, $response['matches']);
+        $this->assertSame(
+            [$second['id'], $first['id']],
+            array_column($response['matches'], 'utilityId'),
+        );
+
+        $this->fakeClient->content = $this->documentContent([
+            'total' => 12345,
+            'dueDate' => '2027-01-15',
+            'periodStart' => '2026-12-01',
+            'periodEnd' => '2026-12-31',
+        ]);
+        $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->image('uj.jpg', 801, 1000),
+        ])->assertOk()
+            ->assertJsonPath('matches', [])
+            ->assertJsonPath('recommendedUtilityId', null)
+            ->assertJsonPath('requiresChoice', true);
+    }
+
+    public function test_document_partial_only_own_item_and_reader_cannot_modify(): void
+    {
+        [$household, $editor] = $this->householdWithEditor(['utility_split_enabled' => true]);
+        $partial = $this->makeUser($household, [
+            'role' => 'partial', 'permissions' => ['utilities'],
+        ]);
+        $household->utility_split_partner_id = $partial->id;
+        $household->save();
+        $shared = $this->createBill([
+            'total' => 21000,
+            'dueDate' => '2026-12-15',
+            'splitParticipants' => [
+                ['userId' => $editor->id, 'percent' => 50],
+                ['userId' => $partial->id, 'percent' => 50],
+            ],
+        ]);
+        $private = $this->createBill([
+            'total' => 21000,
+            'dueDate' => '2026-12-15',
+            'splitRule' => 'household-private',
+            'privateOwnerUserId' => $editor->id,
+        ]);
+        $this->fakeClient->content = $this->documentContent();
+
+        Sanctum::actingAs($partial);
+        $extract = $this->postJson('/api/utilities/documents/extract', [
+            'file' => UploadedFile::fake()->image('kozos.jpg', 802, 1000),
+        ])->assertOk()
+            ->assertJsonPath('recommendedUtilityId', $shared['id'])
+            ->json();
+        $this->assertCount(1, $extract['matches']);
+        $this->postJson('/api/utilities/documents/'.$extract['extractionId'].'/attach', [
+            'utilityId' => $private['id'],
+        ])->assertNotFound();
+        $this->postJson('/api/utilities/documents/'.$extract['extractionId'].'/attach', [
+            'utilityId' => $shared['id'],
+            'fields' => $extract['fields'],
+        ])->assertOk()->assertJsonPath('bill.id', $shared['id']);
+
+        $reader = $this->makeUser($household, ['role' => 'reader']);
+        Sanctum::actingAs($reader);
         $this->getJson('/api/utilities/documents/usage')->assertForbidden();
         $this->postJson('/api/utilities/documents/extract', [
-            'file' => UploadedFile::fake()->image('szamla.jpg'),
+            'file' => UploadedFile::fake()->image('olvaso.jpg', 803, 1000),
         ])->assertForbidden();
+        $this->postJson('/api/utilities/documents/'.$extract['extractionId'].'/undo-link')
+            ->assertForbidden();
     }
 
     public function test_cron_generates_tasks_pushes_once_and_checks_tariff_sources(): void

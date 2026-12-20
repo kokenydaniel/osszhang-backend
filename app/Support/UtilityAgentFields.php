@@ -23,6 +23,8 @@ final class UtilityAgentFields
         'periodStart' => 'date',
         'periodEnd' => 'date',
         'consumptionQuantity' => 'number',
+        // Advance/partial-bill quantity: billed quantity, not a reading.
+        'advanceQuantity' => 'number',
         'consumptionUnit' => 'string',
         'importQuantity' => 'number',
         'exportQuantity' => 'number',
@@ -32,6 +34,7 @@ final class UtilityAgentFields
         'settlementMode' => 'settlement_mode',
         'advanceAmount' => 'number',
         'baseFee' => 'number',
+        'discountedLimit' => 'number',
         'discountedQuantity' => 'number',
         'discountedUnitPrice' => 'number',
         'overLimitQuantity' => 'number',
@@ -166,6 +169,21 @@ final class UtilityAgentFields
     public static function normalizeServiceType(mixed $value): ?string
     {
         return in_array($value, self::SERVICE_TYPES, true) ? $value : null;
+    }
+
+    /**
+     * Actual metered consumption only. An advance/partial bill's
+     * quantity is an instalment basis, never a meter reading, even
+     * when an older record stored it in consumptionQuantity.
+     */
+    public static function actualConsumptionQuantity(array $bill): ?float
+    {
+        if (($bill['settlementMode'] ?? null) === 'advance') {
+            return null;
+        }
+        $value = $bill['consumptionQuantity'] ?? null;
+
+        return is_numeric($value) && (float) $value >= 0 ? (float) $value : null;
     }
 
     public static function normalizeMeterRole(mixed $value): ?string

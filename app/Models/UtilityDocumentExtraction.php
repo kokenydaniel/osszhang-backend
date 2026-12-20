@@ -18,8 +18,11 @@ class UtilityDocumentExtraction extends Model
     protected $fillable = [
         'household_id', 'user_id', 'attachment_id', 'utility_id', 'status', 'model',
         'disk', 'path', 'original_name', 'mime', 'size_bytes',
-        'scan_status', 'scan_checked_at',
+        'scan_status', 'scan_checked_at', 'content_hash',
+        'encrypted_payload', 'previous_bill_encrypted_payload',
     ];
+
+    protected $hidden = ['encrypted_payload', 'previous_bill_encrypted_payload'];
 
     protected $casts = [
         'scan_checked_at' => 'datetime',

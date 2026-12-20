@@ -9,9 +9,9 @@ use App\Support\UploadContentValidator;
 use Illuminate\Http\Request;
 
 /**
- * AI utility-bill document extraction. Routes sit inside the
- * auth:sanctum + household.editor group with premium.ai + throttle:ai;
- * the explicit editor check also covers GET usage and partial members.
+ * AI utility-bill document extraction. Editors may link any visible
+ * household item; a partial participant only their own upload to an
+ * item they participate in. Readers/viewers cannot modify.
  */
 class UtilityDocumentController extends Controller
 {
@@ -19,14 +19,14 @@ class UtilityDocumentController extends Controller
 
     public function usage(Request $request)
     {
-        $this->ensureEditor($request);
+        $this->ensureCanUseDocuments($request);
 
         return response()->json($this->documents->usage($request->user()->household));
     }
 
     public function extract(Request $request)
     {
-        $this->ensureEditor($request);
+        $this->ensureCanUseDocuments($request);
         // Content-sniffed validation: image or PDF, size-capped.
         UploadContentValidator::validate(
             $request->file('file'),
@@ -35,16 +35,30 @@ class UtilityDocumentController extends Controller
             'file',
         );
 
+        $context = $request->validate([
+            'serviceId' => 'sometimes|nullable|integer',
+            'meterId' => 'sometimes|nullable|integer',
+        ]);
+
         return response()->json(
-            $this->documents->extract($request->user()->household, $request->user(), $request->file('file'))
+            $this->documents->extract(
+                $request->user()->household,
+                $request->user(),
+                $request->file('file'),
+                $context,
+            )
         );
     }
 
     public function attach(Request $request, int $id)
     {
-        $this->ensureEditor($request);
+        $this->ensureCanUseDocuments($request);
         $validated = $request->validate([
             'utilityId' => 'required|integer',
+            'serviceId' => 'sometimes|nullable|integer',
+            'meterId' => 'sometimes|nullable|integer',
+            'fields' => 'sometimes|nullable|array',
+            'fields.*' => 'nullable',
         ]);
 
         return response()->json(
@@ -53,14 +67,28 @@ class UtilityDocumentController extends Controller
                 $request->user(),
                 $id,
                 (int) $validated['utilityId'],
+                $validated,
             )
         );
     }
 
-    private function ensureEditor(Request $request): void
+    public function undoLink(Request $request, int $id)
+    {
+        $this->ensureCanUseDocuments($request);
+
+        return response()->json(
+            $this->documents->undoLink($request->user()->household, $request->user(), $id)
+        );
+    }
+
+    private function ensureCanUseDocuments(Request $request): void
     {
         $user = $request->user();
         abort_if($user === null || $user->household === null, 403, 'Nincs háztartásod.');
-        abort_unless(HouseholdRole::canEdit($user), 403, 'Olvasó jogosultság: a dokumentum-beolvasás nem engedélyezett.');
+        abort_unless(
+            HouseholdRole::canEdit($user) || $user->role === HouseholdRole::PARTIAL,
+            403,
+            'Olvasó jogosultság: a dokumentum-beolvasás nem engedélyezett.',
+        );
     }
 }

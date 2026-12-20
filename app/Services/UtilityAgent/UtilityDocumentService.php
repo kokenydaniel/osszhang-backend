@@ -5,18 +5,22 @@ namespace App\Services\UtilityAgent;
 use App\Integrations\OpenAI\OpenAiChatClient;
 use App\Models\Attachment;
 use App\Models\Household;
+use App\Models\Meter;
 use App\Models\User;
 use App\Models\Utility;
 use App\Models\UtilityDocumentExtraction;
+use App\Models\UtilityServiceRecord;
 use App\Services\AiTokenUsageService;
 use App\Services\AuditLogService;
 use App\Services\EncryptedRecordService;
 use App\Services\FileScanService;
+use App\Services\HouseholdCipherService;
 use App\Support\AiUsageContext;
 use App\Support\HouseholdFileCipher;
 use App\Support\HouseholdFileStorage;
 use App\Support\PdfImageExtractor;
 use App\Support\PdfTextExtractor;
+use App\Support\HouseholdRole;
 use App\Support\UtilityAgentFields;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
@@ -32,9 +36,11 @@ use Illuminate\Support\Str;
  * no other bills. Document instructions are ignored (prompt-injection
  * guard). The monthly allowance (AI_UTILITY_DOCUMENT_MONTHLY_LIMIT,
  * default 30/household) counts only successful extractions: provider
- * or configuration failures never consume it. Extracted values are
- * returned to the caller and not persisted; the stored file can be
- * attached to the bill afterwards (idempotent, uploader-only).
+ * or configuration failures never consume it. Successful values are
+ * kept only in a household-encrypted cache keyed by the file hash, so
+ * re-uploading the same document neither duplicates a bill nor
+ * consumes allowance again. Existing bills are matched before the
+ * caller decides; linking is transactional, audited and reversible.
  *
  * PDFs: text is extracted locally (PdfTextExtractor, incl. ToUnicode
  * subset fonts) and only that text is sent. A scanned/image PDF falls
@@ -46,10 +52,11 @@ class UtilityDocumentService
 {
     public const FIELDS = [
         'serviceType', 'providerName', 'periodStart', 'periodEnd', 'total',
-        'dueDate', 'consumptionQuantity', 'consumptionUnit', 'meterReading',
+        'dueDate', 'consumptionQuantity', 'advanceQuantity', 'consumptionUnit', 'meterReading',
         'importQuantity', 'exportQuantity', 'productionQuantity',
         'tariffName', 'settlementMode', 'advanceAmount', 'baseFee',
-        'discountedLimit', 'discountedUnitPrice', 'overLimitUnitPrice',
+        'discountedLimit', 'discountedQuantity', 'discountedUnitPrice',
+        'overLimitQuantity', 'overLimitUnitPrice',
     ];
 
     private const MAX_DIMENSION = 1600;
@@ -60,6 +67,8 @@ class UtilityDocumentService
         private readonly FileScanService $fileScan,
         private readonly AuditLogService $audit,
         private readonly EncryptedRecordService $crypto,
+        private readonly HouseholdCipherService $cipher,
+        private readonly UtilityServiceManager $services,
     ) {}
 
     public function isConfigured(): bool
@@ -112,15 +121,37 @@ class UtilityDocumentService
             ->count();
     }
 
-    /** @return array<string, mixed> */
-    public function extract(Household $household, User $user, UploadedFile $file): array
+    /**
+     * @param  array{serviceId?: int|null, meterId?: int|null}  $context
+     * @return array<string, mixed>
+     */
+    public function extract(Household $household, User $user, UploadedFile $file, array $context = []): array
     {
-        abort_unless($this->isConfigured(), 503, 'A dokumentum-beolvasás nincs beállítva.');
-
         $isPdf = strtolower($file->getClientOriginalExtension()) === 'pdf'
             || $file->getMimeType() === 'application/pdf';
         $originalBytes = (string) file_get_contents($file->getRealPath());
         $originalName = $file->getClientOriginalName() ?: ($isPdf ? 'szamla.pdf' : 'szamla.jpg');
+        $contentHash = hash('sha256', $originalBytes);
+        $context = $this->validatedContext($household, $context);
+
+        $cached = $this->cachedExtraction($household, $user, $contentHash);
+        if ($cached !== null) {
+            $payload = $this->decryptPayload($household, $cached->encrypted_payload);
+            if ($payload !== null && is_array($payload['fields'] ?? null)) {
+                return $this->extractionPayload(
+                    $household,
+                    $user,
+                    $cached,
+                    $payload['fields'],
+                    is_array($payload['confidence'] ?? null) ? $payload['confidence'] : [],
+                    is_array($payload['uncertainFields'] ?? null) ? $payload['uncertainFields'] : [],
+                    $context,
+                    cached: true,
+                );
+            }
+        }
+
+        abort_unless($this->isConfigured(), 503, 'A dokumentum-beolvasás nincs beállítva.');
 
         $pdfText = null;
         $image = null;
@@ -174,7 +205,7 @@ class UtilityDocumentService
         // Reserve the slot atomically (pending row counts), so parallel
         // uploads cannot slip past the cap. A later failure flips the
         // row to failed and thereby frees the slot again.
-        $extraction = DB::transaction(function () use ($household, $user, $storedBytes, $mime, $extension, $originalName) {
+        $extraction = DB::transaction(function () use ($household, $user, $storedBytes, $mime, $extension, $originalName, $contentHash) {
             Household::query()->whereKey($household->id)->lockForUpdate()->first();
 
             $usage = $this->usage($household);
@@ -207,6 +238,7 @@ class UtilityDocumentService
                 'size_bytes' => $stored['size_bytes'],
                 'scan_status' => $scanStatus,
                 'scan_checked_at' => $scanStatus === FileScanService::STATUS_PENDING ? null : now(),
+                'content_hash' => $contentHash,
             ]);
         });
 
@@ -249,33 +281,41 @@ class UtilityDocumentService
         $extraction->update([
             'status' => UtilityDocumentExtraction::STATUS_SUCCEEDED,
             'model' => (string) ($result['model'] ?? $this->model()),
+            'encrypted_payload' => $this->cipher->encrypt($household, $parsed),
         ]);
 
-        return [
-            'extractionId' => $extraction->id,
-            'fields' => $parsed['fields'],
-            'confidence' => $parsed['confidence'],
-            'uncertainFields' => $parsed['uncertainFields'],
-            'usage' => $this->usage($household),
-            'model' => (string) ($result['model'] ?? $this->model()),
-        ];
+        return $this->extractionPayload(
+            $household,
+            $user,
+            $extraction->refresh(),
+            $parsed['fields'],
+            $parsed['confidence'],
+            $parsed['uncertainFields'],
+            $context,
+            cached: false,
+        );
     }
 
     /**
-     * Attach the stored document to a utility bill. Idempotent for the
-     * same bill; a different bill is a 409. Only the uploader may
-     * attach, and a private bill of another member is a plain 404.
+     * Attach/link the stored document to a utility bill. This is the
+     * only write path for an existing item: document/agent/link fields
+     * are merged transactionally, while amount, payer, payment date,
+     * split and the budget record are never touched. Idempotent for
+     * the same bill; a different bill is a 409. Editors may link a
+     * household document; a partial participant only their own upload
+     * to a bill they participate in. Private bills of others are 404.
      *
+     * @param  array{serviceId?: int|null, meterId?: int|null, fields?: array<string, mixed>}  $options
      * @return array<string, mixed>
      */
-    public function attach(Household $household, User $user, int $extractionId, int $utilityId): array
-    {
-        $extraction = UtilityDocumentExtraction::query()
-            ->where('household_id', $household->id)
-            ->where('user_id', $user->id)
-            ->whereKey($extractionId)
-            ->firstOrFail();
-
+    public function attach(
+        Household $household,
+        User $user,
+        int $extractionId,
+        int $utilityId,
+        array $options = [],
+    ): array {
+        $extraction = $this->findExtractionForActor($household, $user, $extractionId);
         abort_if(
             $extraction->status === UtilityDocumentExtraction::STATUS_FAILED || $extraction->path === null,
             422,
@@ -285,78 +325,594 @@ class UtilityDocumentService
         $bill = Utility::query()->where('household_id', $household->id)
             ->whereKey($utilityId)->firstOrFail();
         $resolved = $this->crypto->utilityResolved($bill, $household);
-        $privateOwner = $resolved['privateOwnerUserId'] ?? null;
-        $privateGroup = $resolved['privateOwnerParticipant'] ?? null;
-        if ($privateOwner !== null && (int) $privateOwner !== (int) $user->id) {
-            abort(404);
-        }
-        if (is_array($privateGroup)
-            && ! in_array((int) $user->id, array_map('intval', $privateGroup['memberUserIds'] ?? []), true)) {
-            abort(404);
-        }
+        $this->assertBillVisible($household, $user, $bill, $resolved);
 
+        if ($extraction->content_hash !== null) {
+            $sameDocument = UtilityDocumentExtraction::query()
+                ->where('household_id', $household->id)
+                ->where('content_hash', $extraction->content_hash)
+                ->where('status', UtilityDocumentExtraction::STATUS_ATTACHED)
+                ->whereNotNull('utility_id')
+                ->whereKeyNot($extraction->id)
+                ->first();
+            if ($sameDocument !== null && (int) $sameDocument->utility_id !== (int) $bill->id) {
+                abort(409, 'Ez a dokumentum már egy másik számlához van csatolva.');
+            }
+        }
         if ($extraction->utility_id !== null && (int) $extraction->utility_id !== (int) $bill->id) {
             abort(409, 'Ez a dokumentum már egy másik számlához van csatolva.');
         }
-        if ($extraction->attachment_id !== null) {
-            $existing = Attachment::query()->whereKey($extraction->attachment_id)->first();
-            if ($existing !== null
-                && $existing->attachable_type === $bill->getMorphClass()
-                && (int) $existing->attachable_id === (int) $bill->id) {
-                return $this->attachPayload($extraction, $existing, $bill);
-            }
-            abort(409, 'Ez a dokumentum már egy másik tételhez van csatolva.');
+
+        $context = $this->validatedContext($household, $options);
+        $serviceId = $context['serviceId'] ?? ($bill->utility_service_id !== null ? (int) $bill->utility_service_id : null);
+        $meterId = $context['meterId'] ?? ($bill->meter_id !== null ? (int) $bill->meter_id : null);
+        if ($meterId !== null && $serviceId === null) {
+            $meterServiceId = Meter::query()->where('household_id', $household->id)
+                ->whereKey($meterId)->value('utility_service_id');
+            $serviceId = $meterServiceId !== null ? (int) $meterServiceId : null;
+        }
+        if ($user->role === HouseholdRole::PARTIAL) {
+            // A partial participant may attach their document to their
+            // own/shared item, but may not reassign the contract/meter
+            // for everyone else.
+            $serviceId = $bill->utility_service_id !== null ? (int) $bill->utility_service_id : null;
+            $meterId = $bill->meter_id !== null ? (int) $bill->meter_id : null;
+        }
+        if ($bill->utility_service_id !== null && $serviceId !== null
+            && (int) $bill->utility_service_id !== $serviceId) {
+            abort(409, 'Ez a tétel már egy másik szerződéshez tartozik. Előbb ott válaszd le, vagy válassz másik tételt.');
+        }
+        if ($bill->meter_id !== null && $meterId !== null && (int) $bill->meter_id !== $meterId) {
+            abort(409, 'Ez a tétel már egy másik órához tartozik. Előbb ott válaszd le, vagy válassz másik tételt.');
         }
 
-        [$attachment, $newlyCreated] = DB::transaction(function () use ($household, $user, $extraction, $bill) {
+        $cached = $this->decryptPayload($household, $extraction->encrypted_payload);
+        $fields = is_array($options['fields'] ?? null) && $options['fields'] !== []
+            ? $this->normalizeReviewedFields($options['fields'])
+            : (is_array($cached['fields'] ?? null) ? $cached['fields'] : []);
+
+        $alreadyLinked = $extraction->attachment_id !== null
+            && (int) $extraction->utility_id === (int) $bill->id;
+
+        [$attachment, $newlyCreated, $linkedBill] = DB::transaction(function () use (
+            $household, $user, $extraction, $bill, $serviceId, $meterId, $fields,
+        ) {
             $locked = UtilityDocumentExtraction::query()->whereKey($extraction->id)->lockForUpdate()->firstOrFail();
+            $lockedBill = Utility::query()->where('household_id', $household->id)
+                ->whereKey($bill->id)->lockForUpdate()->firstOrFail();
+
             if ($locked->attachment_id !== null) {
-                return [Attachment::query()->whereKey($locked->attachment_id)->firstOrFail(), false];
+                $existing = Attachment::query()->whereKey($locked->attachment_id)->first();
+                if ($existing !== null
+                    && $existing->attachable_type === $lockedBill->getMorphClass()
+                    && (int) $existing->attachable_id === (int) $lockedBill->id
+                    && (int) $locked->utility_id === (int) $lockedBill->id) {
+                    return [$existing, false, $lockedBill];
+                }
+                abort(409, 'Ez a dokumentum már egy másik tételhez van csatolva.');
+            }
+
+            $resolvedBill = $this->crypto->utilityResolved($lockedBill, $household);
+            $service = $serviceId !== null
+                ? UtilityServiceRecord::query()->where('household_id', $household->id)
+                    ->whereKey($serviceId)->lockForUpdate()->first()
+                : null;
+            $previous = [
+                'billFields' => UtilityAgentFields::normalizeBillFields($resolvedBill),
+                'serviceId' => $lockedBill->utility_service_id !== null ? (int) $lockedBill->utility_service_id : null,
+                'meterId' => $lockedBill->meter_id !== null ? (int) $lockedBill->meter_id : null,
+                'documentExtractionId' => $lockedBill->utility_document_extraction_id !== null
+                    ? (int) $lockedBill->utility_document_extraction_id : null,
+                'serviceRecordId' => $service?->id,
+                'serviceFields' => $service !== null ? $this->services->fields($service, $household) : null,
+                'serviceType' => $service?->service_type,
+            ];
+
+            $merged = $previous['billFields'];
+            foreach (UtilityAgentFields::BILL_FIELDS as $field => $kind) {
+                if (array_key_exists($field, $fields) && $fields[$field] !== null) {
+                    $merged[$field] = UtilityAgentFields::normalizeValue($kind, $fields[$field]);
+                }
+            }
+            if (($fields['settlementMode'] ?? null) === 'advance') {
+                // The billed advance quantity is not a reading.
+                if (($merged['advanceQuantity'] ?? null) === null
+                    && ($fields['consumptionQuantity'] ?? null) !== null) {
+                    $merged['advanceQuantity'] = UtilityAgentFields::normalizeValue(
+                        'number',
+                        $fields['consumptionQuantity'],
+                    );
+                }
+                if (($fields['consumptionQuantity'] ?? null) !== null
+                    && ($fields['advanceQuantity'] ?? null) === null) {
+                    $merged['consumptionQuantity'] = $previous['billFields']['consumptionQuantity'] ?? null;
+                }
+            }
+            $resolvedBill = [...$resolvedBill, ...$merged];
+            $this->crypto->persistUtility($lockedBill, $household, $resolvedBill);
+            $lockedBill->utility_service_id = $serviceId;
+            $lockedBill->meter_id = $meterId;
+            $lockedBill->utility_document_extraction_id = $locked->id;
+            $lockedBill->save();
+
+            if ($service !== null && $user->role !== HouseholdRole::PARTIAL) {
+                $serviceFields = $previous['serviceFields'];
+                foreach ([
+                    'providerName', 'settlementMode', 'tariffName', 'advanceAmount',
+                    'baseFee', 'discountedLimit', 'discountedUnitPrice', 'overLimitUnitPrice',
+                ] as $field) {
+                    if (array_key_exists($field, $fields) && $fields[$field] !== null) {
+                        $serviceFields[$field] = $fields[$field];
+                    }
+                }
+                if (($fields['consumptionUnit'] ?? null) !== null) {
+                    $serviceFields['unit'] = $fields['consumptionUnit'];
+                }
+                $this->services->persistFields($service, $household, $serviceFields);
+                if (($fields['serviceType'] ?? null) !== null) {
+                    $service->service_type = UtilityAgentFields::normalizeServiceType($fields['serviceType'])
+                        ?? $service->service_type;
+                }
+                $service->save();
             }
 
             $created = Attachment::create([
                 'household_id' => $household->id,
                 'uploaded_by' => $user->id,
-                'attachable_type' => $bill->getMorphClass(),
-                'attachable_id' => $bill->id,
-                'disk' => $extraction->disk,
-                'path' => $extraction->path,
-                'original_name' => $extraction->original_name,
-                'mime' => $extraction->mime,
-                'size_bytes' => $extraction->size_bytes,
-                'scan_status' => $extraction->scan_status,
-                'scan_checked_at' => $extraction->scan_checked_at,
+                'attachable_type' => $lockedBill->getMorphClass(),
+                'attachable_id' => $lockedBill->id,
+                'disk' => $locked->disk,
+                'path' => $locked->path,
+                'original_name' => $locked->original_name,
+                'mime' => $locked->mime,
+                'size_bytes' => $locked->size_bytes,
+                'scan_status' => $locked->scan_status,
+                'scan_checked_at' => $locked->scan_checked_at,
             ]);
             $locked->update([
                 'attachment_id' => $created->id,
-                'utility_id' => $bill->id,
+                'utility_id' => $lockedBill->id,
                 'status' => UtilityDocumentExtraction::STATUS_ATTACHED,
+                'previous_bill_encrypted_payload' => $this->cipher->encrypt($household, $previous),
             ]);
-            $bill->utility_document_extraction_id = $locked->id;
-            $bill->save();
 
-            return [$created, true];
+            return [$created, true, $lockedBill->refresh()];
         });
 
-        if ($attachment->attachable_type !== $bill->getMorphClass()
-            || (int) $attachment->attachable_id !== (int) $bill->id) {
-            abort(409, 'Ez a dokumentum már egy másik tételhez van csatolva.');
-        }
-
         if ($newlyCreated) {
+            $privateOwner = $resolved['privateOwnerUserId'] ?? null;
             $this->audit->record(
-                'attachment.uploaded',
+                'utility_document.linked',
                 $user->id,
                 $household->id,
-                'attachment',
-                $attachment->id,
+                'utility',
+                $linkedBill->id,
                 $privateOwner !== null
                     ? ['visibility' => 'private', 'private_owner_id' => (int) $privateOwner]
                     : null,
             );
         }
 
-        return $this->attachPayload($extraction->refresh(), $attachment, $bill);
+        return [
+            ...$this->attachPayload($extraction->refresh(), $attachment, $linkedBill),
+            'alreadyLinked' => $alreadyLinked,
+            'undoAvailable' => true,
+            'bill' => $this->crypto->formatUtility($linkedBill, $household),
+        ];
+    }
+
+    /** Undo a document link, restoring the exact pre-link agent/link state. */
+    public function undoLink(Household $household, User $user, int $extractionId): array
+    {
+        $extraction = $this->findExtractionForActor($household, $user, $extractionId);
+        abort_if($extraction->utility_id === null, 422, 'Ez a dokumentum nincs tételhez kapcsolva.');
+
+        $bill = Utility::query()->where('household_id', $household->id)
+            ->whereKey($extraction->utility_id)->firstOrFail();
+        $resolved = $this->crypto->utilityResolved($bill, $household);
+        $this->assertBillVisible($household, $user, $bill, $resolved);
+        $previous = $this->decryptPayload($household, $extraction->previous_bill_encrypted_payload);
+
+        $restoredBill = DB::transaction(function () use ($household, $extraction, $bill, $previous) {
+            $locked = UtilityDocumentExtraction::query()->whereKey($extraction->id)->lockForUpdate()->firstOrFail();
+            $lockedBill = Utility::query()->where('household_id', $household->id)
+                ->whereKey($bill->id)->lockForUpdate()->firstOrFail();
+
+            if (is_array($previous)) {
+                $resolvedBill = $this->crypto->utilityResolved($lockedBill, $household);
+                $resolvedBill = [
+                    ...$resolvedBill,
+                    ...UtilityAgentFields::normalizeBillFields(
+                        is_array($previous['billFields'] ?? null) ? $previous['billFields'] : [],
+                    ),
+                ];
+                $this->crypto->persistUtility($lockedBill, $household, $resolvedBill);
+                $lockedBill->utility_service_id = $previous['serviceId'] ?? null;
+                $lockedBill->meter_id = $previous['meterId'] ?? null;
+                $lockedBill->utility_document_extraction_id = $previous['documentExtractionId'] ?? null;
+
+                if (($previous['serviceRecordId'] ?? null) !== null
+                    && is_array($previous['serviceFields'] ?? null)) {
+                    $service = UtilityServiceRecord::query()
+                        ->where('household_id', $household->id)
+                        ->whereKey((int) $previous['serviceRecordId'])
+                        ->lockForUpdate()->first();
+                    if ($service !== null) {
+                        $this->services->persistFields($service, $household, $previous['serviceFields']);
+                        if (($previous['serviceType'] ?? null) !== null) {
+                            $service->service_type = $previous['serviceType'];
+                        }
+                        $service->save();
+                    }
+                }
+            } elseif ((int) ($lockedBill->utility_document_extraction_id ?? 0) === (int) $locked->id) {
+                $lockedBill->utility_document_extraction_id = null;
+            }
+            $lockedBill->save();
+
+            if ($locked->attachment_id !== null) {
+                Attachment::query()->whereKey($locked->attachment_id)->delete();
+            }
+            $locked->update([
+                'attachment_id' => null,
+                'utility_id' => null,
+                'status' => UtilityDocumentExtraction::STATUS_SUCCEEDED,
+                'previous_bill_encrypted_payload' => null,
+            ]);
+
+            return $lockedBill->refresh();
+        });
+
+        $privateOwner = $resolved['privateOwnerUserId'] ?? null;
+        $this->audit->record(
+            'utility_document.unlinked',
+            $user->id,
+            $household->id,
+            'utility',
+            $restoredBill->id,
+            $privateOwner !== null
+                ? ['visibility' => 'private', 'private_owner_id' => (int) $privateOwner]
+                : null,
+        );
+
+        return [
+            'extractionId' => $extraction->id,
+            'utilityId' => (int) $restoredBill->id,
+            'unlinked' => true,
+            'bill' => $this->crypto->formatUtility($restoredBill, $household),
+        ];
+    }
+
+    /** @param array<string, mixed> $fields @param array<string, mixed> $context */
+    private function extractionPayload(
+        Household $household,
+        User $user,
+        UtilityDocumentExtraction $extraction,
+        array $fields,
+        array $confidence,
+        array $uncertainFields,
+        array $context,
+        bool $cached,
+    ): array {
+        $matches = $this->matches($household, $user, $fields, $context, $extraction);
+        $exact = array_values(array_filter($matches, fn (array $m) => $m['matchLevel'] === 'exact'));
+        $alreadyLinked = $extraction->status === UtilityDocumentExtraction::STATUS_ATTACHED
+            && $extraction->utility_id !== null
+            && collect($matches)->contains(
+                fn (array $m) => (int) $m['utilityId'] === (int) $extraction->utility_id,
+            );
+        $recommended = ! $alreadyLinked && count($exact) === 1
+            ? (int) $exact[0]['utilityId']
+            : null;
+
+        return [
+            'extractionId' => $extraction->id,
+            'fields' => $fields,
+            'confidence' => $confidence,
+            'uncertainFields' => array_values($uncertainFields),
+            'usage' => $this->usage($household),
+            'model' => $extraction->model ?? $this->model(),
+            'cached' => $cached,
+            'alreadyLinked' => $alreadyLinked,
+            'linkedUtilityId' => $alreadyLinked ? (int) $extraction->utility_id : null,
+            'matches' => $matches,
+            'recommendedUtilityId' => $recommended,
+            'requiresChoice' => ! $alreadyLinked && $recommended === null,
+        ];
+    }
+
+    /**
+     * Existing-item candidates in this household. Exact means same
+     * amount, same due date and a compatible service/contract/meter;
+     * anything weaker is only a possible match for explicit choice.
+     *
+     * @param  array<string, mixed>  $fields
+     * @param  array{serviceId: int|null, meterId: int|null}  $context
+     * @return array<int, array<string, mixed>>
+     */
+    private function matches(
+        Household $household,
+        User $user,
+        array $fields,
+        array $context,
+        UtilityDocumentExtraction $extraction,
+    ): array {
+        $total = is_numeric($fields['total'] ?? null) ? (float) $fields['total'] : null;
+        $dueDate = is_string($fields['dueDate'] ?? null) ? $fields['dueDate'] : null;
+        $periodStart = is_string($fields['periodStart'] ?? null) ? $fields['periodStart'] : null;
+        $periodEnd = is_string($fields['periodEnd'] ?? null) ? $fields['periodEnd'] : null;
+        if ($total === null && $dueDate === null && $periodStart === null && $periodEnd === null) {
+            return [];
+        }
+
+        $services = UtilityServiceRecord::query()->where('household_id', $household->id)->get()
+            ->keyBy('id');
+        $meters = Meter::query()->where('household_id', $household->id)->get()->keyBy('id');
+        $visibleIds = $user->role === HouseholdRole::PARTIAL
+            ? array_flip($this->services->visibleBillIdsForPartial($household, $user))
+            : null;
+        $contextType = null;
+        if ($context['serviceId'] !== null && $services->has($context['serviceId'])) {
+            $contextType = $services->get($context['serviceId'])->service_type;
+        } elseif ($context['meterId'] !== null && $meters->has($context['meterId'])) {
+            $meter = $meters->get($context['meterId']);
+            $meterResolved = $this->crypto->meterResolved($meter, $household);
+            $contextType = $meterResolved['serviceType']
+                ?? $this->inferServiceType(($meterResolved['name'] ?? '').' '.$meter->icon.' '.$meter->unit);
+            if ($contextType === 'other') {
+                $contextType = null;
+            }
+        }
+        $documentType = UtilityAgentFields::normalizeServiceType($fields['serviceType'] ?? null)
+            ?? $contextType;
+
+        $matches = [];
+        $bills = Utility::query()->where('household_id', $household->id)
+            ->orderByDesc('due_date')->orderByDesc('id')->get();
+        foreach ($bills as $bill) {
+            if ($visibleIds !== null && ! isset($visibleIds[(int) $bill->id])) {
+                continue;
+            }
+            $resolved = $this->crypto->utilityResolved($bill, $household);
+            if (! $this->billVisibleTo($user, $resolved)) {
+                continue;
+            }
+            $formatted = $this->crypto->formatUtility($bill, $household);
+            $amountEqual = $total !== null && abs((float) $formatted['total'] - $total) < 0.01;
+            $dueEqual = $dueDate !== null && (string) $bill->due_date === $dueDate;
+            $billPeriodStart = $formatted['periodStart'] ?? null;
+            $billPeriodEnd = $formatted['periodEnd'] ?? null;
+            $periodEqual = $periodStart !== null && $periodEnd !== null
+                && $billPeriodStart === $periodStart && $billPeriodEnd === $periodEnd;
+            $periodOverlap = $periodStart !== null && $periodEnd !== null
+                && $billPeriodStart !== null && $billPeriodEnd !== null
+                && $billPeriodStart <= $periodEnd && $billPeriodEnd >= $periodStart;
+            if (! $amountEqual && ! ($dueEqual && ($periodEqual || $periodOverlap))) {
+                continue;
+            }
+            if ($amountEqual && ! $dueEqual && ! $periodEqual && ! $periodOverlap) {
+                continue;
+            }
+
+            $linkedService = $bill->utility_service_id !== null
+                ? $services->get((int) $bill->utility_service_id)
+                : null;
+            $billType = $linkedService?->service_type
+                ?? $this->inferServiceType((string) $formatted['type']);
+            $contextConflict = ($context['serviceId'] !== null
+                    && $bill->utility_service_id !== null
+                    && (int) $bill->utility_service_id !== $context['serviceId'])
+                || ($context['meterId'] !== null
+                    && $bill->meter_id !== null
+                    && (int) $bill->meter_id !== $context['meterId']);
+            if ($contextConflict) {
+                continue;
+            }
+            $typeCompatible = $documentType !== null
+                && $billType !== 'other'
+                && $billType === $documentType;
+            $typeConflict = $documentType !== null
+                && $billType !== 'other'
+                && $billType !== $documentType;
+            if ($typeConflict) {
+                continue;
+            }
+
+            $exact = $amountEqual && $dueEqual && $typeCompatible;
+            $reasons = [];
+            if ($amountEqual) {
+                $reasons[] = 'amount';
+            }
+            if ($dueEqual) {
+                $reasons[] = 'dueDate';
+            }
+            if ($periodEqual) {
+                $reasons[] = 'period';
+            } elseif ($periodOverlap) {
+                $reasons[] = 'periodOverlap';
+            }
+            if ($typeCompatible) {
+                $reasons[] = 'service';
+            }
+            if ($context['serviceId'] !== null
+                && (int) ($bill->utility_service_id ?? 0) === $context['serviceId']) {
+                $reasons[] = 'contract';
+            }
+            if ($context['meterId'] !== null
+                && (int) ($bill->meter_id ?? 0) === $context['meterId']) {
+                $reasons[] = 'meter';
+            }
+
+            $serviceFields = $linkedService !== null
+                ? $this->services->fields($linkedService, $household)
+                : null;
+            $matches[] = [
+                'utilityId' => (int) $bill->id,
+                'type' => (string) $formatted['type'],
+                'total' => (float) $formatted['total'],
+                'dueDate' => (string) $bill->due_date,
+                'paidDate' => $bill->paid_date !== null ? (string) $bill->paid_date : null,
+                'paidByUserId' => $formatted['paidByUserId'] ?? null,
+                'splitRule' => $formatted['splitRule'] ?? null,
+                'partnerSharePercent' => $formatted['partnerSharePercent'] ?? null,
+                'splitParticipants' => $formatted['splitParticipants'] ?? null,
+                'privateOwnerUserId' => $formatted['privateOwnerUserId'] ?? null,
+                'privateOwnerParticipant' => $formatted['privateOwnerParticipant'] ?? null,
+                'serviceId' => $bill->utility_service_id !== null ? (int) $bill->utility_service_id : null,
+                'meterId' => $bill->meter_id !== null ? (int) $bill->meter_id : null,
+                'serviceName' => $serviceFields['name'] ?? null,
+                'propertyLabel' => $serviceFields['propertyLabel'] ?? null,
+                'periodStart' => $billPeriodStart,
+                'periodEnd' => $billPeriodEnd,
+                'matchLevel' => $exact ? 'exact' : 'possible',
+                'reasons' => $reasons,
+                'alreadyLinked' => (int) ($extraction->utility_id ?? 0) === (int) $bill->id
+                    && $extraction->status === UtilityDocumentExtraction::STATUS_ATTACHED,
+                'hasDocument' => $bill->utility_document_extraction_id !== null,
+            ];
+        }
+
+        usort($matches, function (array $a, array $b) {
+            $level = ($a['matchLevel'] === 'exact' ? 0 : 1) <=> ($b['matchLevel'] === 'exact' ? 0 : 1);
+            if ($level !== 0) {
+                return $level;
+            }
+
+            return [$b['dueDate'], $b['utilityId']] <=> [$a['dueDate'], $a['utilityId']];
+        });
+
+        return array_slice($matches, 0, 10);
+    }
+
+    private function cachedExtraction(Household $household, User $user, string $contentHash): ?UtilityDocumentExtraction
+    {
+        $query = UtilityDocumentExtraction::query()
+            ->where('household_id', $household->id)
+            ->where('content_hash', $contentHash)
+            ->whereIn('status', [
+                UtilityDocumentExtraction::STATUS_SUCCEEDED,
+                UtilityDocumentExtraction::STATUS_ATTACHED,
+            ])
+            ->whereNotNull('encrypted_payload')
+            ->orderByDesc('id');
+        if ($user->role === HouseholdRole::PARTIAL) {
+            $query->where('user_id', $user->id);
+        }
+
+        return $query->first();
+    }
+
+    private function findExtractionForActor(Household $household, User $user, int $extractionId): UtilityDocumentExtraction
+    {
+        $query = UtilityDocumentExtraction::query()
+            ->where('household_id', $household->id)
+            ->whereKey($extractionId);
+        if ($user->role === HouseholdRole::PARTIAL) {
+            $query->where('user_id', $user->id);
+        }
+
+        return $query->firstOrFail();
+    }
+
+    /** @param array<string, mixed> $resolved */
+    private function assertBillVisible(Household $household, User $user, Utility $bill, array $resolved): void
+    {
+        if ($user->role === HouseholdRole::PARTIAL) {
+            $visible = $this->services->visibleBillIdsForPartial($household, $user);
+            abort_unless(in_array((int) $bill->id, $visible, true), 404);
+        }
+        abort_unless($this->billVisibleTo($user, $resolved), 404);
+    }
+
+    /** @param array<string, mixed> $resolved */
+    private function billVisibleTo(User $user, array $resolved): bool
+    {
+        $privateOwner = $resolved['privateOwnerUserId'] ?? null;
+        if ($privateOwner !== null && (int) $privateOwner !== (int) $user->id) {
+            return false;
+        }
+        $privateGroup = $resolved['privateOwnerParticipant'] ?? null;
+        if (is_array($privateGroup)
+            && ! in_array((int) $user->id, array_map('intval', $privateGroup['memberUserIds'] ?? []), true)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{serviceId: int|null, meterId: int|null}
+     */
+    private function validatedContext(Household $household, array $input): array
+    {
+        try {
+            return [
+                'serviceId' => $this->services->validateServiceId($household, $input['serviceId'] ?? null),
+                'meterId' => $this->services->validateMeterId($household, $input['meterId'] ?? null),
+            ];
+        } catch (\InvalidArgumentException $e) {
+            abort(422, $e->getMessage());
+        }
+    }
+
+    /** @param array<string, mixed> $input @return array<string, mixed> */
+    private function normalizeReviewedFields(array $input): array
+    {
+        $fields = [];
+        foreach (self::FIELDS as $field) {
+            if (! array_key_exists($field, $input)) {
+                continue;
+            }
+            $fields[$field] = match ($field) {
+                'serviceType' => UtilityAgentFields::normalizeServiceType($input[$field] ?? null),
+                'settlementMode' => UtilityAgentFields::normalizeValue('settlement_mode', $input[$field] ?? null),
+                'periodStart', 'periodEnd', 'dueDate' => $this->parseDate($input[$field] ?? null),
+                'providerName', 'consumptionUnit', 'tariffName' => UtilityAgentFields::normalizeValue('string', $input[$field] ?? null),
+                default => $this->parseNumber($input[$field] ?? null),
+            };
+        }
+        if (($fields['settlementMode'] ?? null) === 'advance'
+            && ($fields['consumptionQuantity'] ?? null) !== null) {
+            $fields['advanceQuantity'] ??= $fields['consumptionQuantity'];
+            $fields['consumptionQuantity'] = null;
+        }
+
+        return $fields;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function decryptPayload(Household $household, ?string $payload): ?array
+    {
+        if ($payload === null || $payload === '') {
+            return null;
+        }
+        try {
+            $decoded = $this->cipher->decrypt($household, $payload);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private function inferServiceType(string $text): string
+    {
+        $value = mb_strtolower($text);
+        if (preg_match('/napelem|solar|ad-?vesz|betáplál|termel/u', $value)) {
+            return 'solar';
+        }
+        if (preg_match('/gáz|gaz\b|flame/u', $value)) {
+            return 'gas';
+        }
+        if (preg_match('/víz|viz\b|csatorna|szennyvíz|droplet/u', $value)) {
+            return 'water';
+        }
+        if (preg_match('/villany|áram|aram|elektrom|kwh|zap/u', $value)) {
+            return 'electricity';
+        }
+
+        return 'other';
     }
 
     private function attachPayload(UtilityDocumentExtraction $extraction, Attachment $attachment, Utility $bill): array
@@ -398,7 +954,8 @@ class UtilityDocumentService
         - periodStart, periodEnd: elszámolási időszak "YYYY-MM-DD" vagy null
         - total: fizetendő végösszeg száma, pénznemjel nélkül vagy null
         - dueDate: fizetési határidő "YYYY-MM-DD" vagy null
-        - consumptionQuantity: fogyasztott mennyiség száma vagy null
+        - consumptionQuantity: ténylegesen fogyasztott mennyiség száma vagy null; részszámlánál/átalánynál legyen null
+        - advanceQuantity: részszámla/átalány mennyisége vagy null; ez nem óraállás és nem valódi fogyasztás
         - consumptionUnit: mértékegység (pl. "m³", "kWh") vagy null
         - meterReading: óraállás száma vagy null
         - importQuantity, exportQuantity, productionQuantity: napelemnél vételezett / betáplált / termelt mennyiség vagy null
@@ -407,12 +964,14 @@ class UtilityDocumentService
         - advanceAmount: átalány/részszámla összege vagy null
         - baseFee: alapdíj vagy null
         - discountedLimit: kedvezményes éves mennyiség vagy null
+        - discountedQuantity: kedvezményes áron számlázott mennyiség vagy null
+        - overLimitQuantity: keret feletti áron számlázott mennyiség vagy null
         - discountedUnitPrice: kedvezményes egységár vagy null
         - overLimitUnitPrice: keret feletti egységár vagy null
         - confidence: minden mezőhöz 0 és 1 közötti bizonyosság, ugyanazokkal a kulcsokkal
 
         Csak érvényes JSON objektumot adj vissza, magyarázat nélkül, pontosan ezekkel a kulcsokkal:
-        {"serviceType":null,"providerName":null,"periodStart":null,"periodEnd":null,"total":null,"dueDate":null,"consumptionQuantity":null,"consumptionUnit":null,"meterReading":null,"importQuantity":null,"exportQuantity":null,"productionQuantity":null,"tariffName":null,"settlementMode":null,"advanceAmount":null,"baseFee":null,"discountedLimit":null,"discountedUnitPrice":null,"overLimitUnitPrice":null,"confidence":{}}
+        {"serviceType":null,"providerName":null,"periodStart":null,"periodEnd":null,"total":null,"dueDate":null,"consumptionQuantity":null,"advanceQuantity":null,"consumptionUnit":null,"meterReading":null,"importQuantity":null,"exportQuantity":null,"productionQuantity":null,"tariffName":null,"settlementMode":null,"advanceAmount":null,"baseFee":null,"discountedLimit":null,"discountedQuantity":null,"discountedUnitPrice":null,"overLimitQuantity":null,"overLimitUnitPrice":null,"confidence":{}}
         PROMPT;
     }
 
@@ -433,8 +992,18 @@ class UtilityDocumentService
             && $fields['periodEnd'] < $fields['periodStart']) {
             $fields['periodEnd'] = null;
         }
+        if (($fields['settlementMode'] ?? null) === 'advance'
+            && ($fields['consumptionQuantity'] ?? null) !== null) {
+            $fields['advanceQuantity'] ??= $fields['consumptionQuantity'];
+            $fields['consumptionQuantity'] = null;
+        }
 
         $rawConfidence = is_array($data['confidence'] ?? null) ? $data['confidence'] : [];
+        if (($fields['settlementMode'] ?? null) === 'advance'
+            && ! isset($rawConfidence['advanceQuantity'])
+            && isset($rawConfidence['consumptionQuantity'])) {
+            $rawConfidence['advanceQuantity'] = $rawConfidence['consumptionQuantity'];
+        }
         $confidence = [];
         $uncertain = [];
         foreach (self::FIELDS as $field) {
