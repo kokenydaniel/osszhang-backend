@@ -241,6 +241,10 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
         Route::post('/utilities/agent/tasks/{id}/dismiss', [UtilityAgentController::class, 'dismiss'])->whereNumber('id');
         Route::post('/utilities/agent/tasks/{id}/snooze', [UtilityAgentController::class, 'snooze'])->whereNumber('id');
         Route::post('/utilities/agent/tasks/{id}/undo', [UtilityAgentController::class, 'undo'])->whereNumber('id');
+        // Duplicate merge + undo, declared before the utilities
+        // resource so "merges" is not captured as a bill id.
+        Route::post('/utilities/merges/{mergeId}/undo', [UtilityController::class, 'undoMerge'])->whereNumber('mergeId');
+        Route::post('/utilities/{keepId}/merge-duplicate', [UtilityController::class, 'mergeDuplicate'])->whereNumber('keepId');
         Route::post('/utilities/clone', [UtilityController::class, 'cloneMonth']);
         Route::post('/utilities/settlement', [UtilityController::class, 'settleMonth']);
         Route::delete('/utilities/settlement', [UtilityController::class, 'unsettleMonth']);

@@ -121,6 +121,8 @@ class AuditLogService
             'attachment.deleted' => 'Fájl törölve.',
             'utility_document.linked' => 'Számladokumentum meglévő rezsitételhez kapcsolva.',
             'utility_document.unlinked' => 'Számladokumentum kapcsolása visszavonva.',
+            'utility_bill.merged' => 'Duplikált rezsitétel összevonva.',
+            'utility_bill.merge_undone' => 'Rezsi-összevonás visszavonva.',
             'business_document.uploaded' => 'Vállalkozási dokumentum feltöltve.',
             'business_document.deleted' => 'Vállalkozási dokumentum törölve.',
             default => 'Esemény rögzítve.',

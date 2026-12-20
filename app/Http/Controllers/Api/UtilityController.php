@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Utility\SettleMonthRequest;
 use App\Http\Requests\Utility\StoreUtilityRequest;
+use App\Services\UtilityDuplicateMergeService;
 use App\Services\UtilityService;
+use App\Support\HouseholdRole;
 use App\Support\UtilityAgentFields;
 use App\Support\UtilitySplit;
 use Illuminate\Http\Request;
@@ -13,7 +15,10 @@ use Illuminate\Validation\Rule;
 
 class UtilityController extends Controller
 {
-    public function __construct(private readonly UtilityService $utilityService) {}
+    public function __construct(
+        private readonly UtilityService $utilityService,
+        private readonly UtilityDuplicateMergeService $duplicateMergeService,
+    ) {}
 
     public function index(Request $request)
     {
@@ -118,6 +123,66 @@ class UtilityController extends Controller
             );
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 404);
+        }
+    }
+
+    /**
+     * Merge a duplicate bill into the bill the user chose to keep.
+     * Editor/owner only, and only with an explicit confirmation
+     * that the two items are the same bill. The merge is reversible
+     * through undoMerge().
+     */
+    public function mergeDuplicate(Request $request, $keepId)
+    {
+        abort_unless(
+            HouseholdRole::canEdit($request->user()),
+            403,
+            'Olvasó jogosultság: duplikált tételek összevonása nem engedélyezett.',
+        );
+
+        $validated = $request->validate([
+            'duplicateId' => ['required', 'integer', 'min:1'],
+            'confirm' => ['required', 'accepted'],
+        ], [
+            'duplicateId.required' => 'Válaszd ki az összevonandó duplikált tételt.',
+            'duplicateId.integer' => 'Válaszd ki az összevonandó duplikált tételt.',
+            'confirm.required' => 'Az összevonáshoz erősítsd meg, hogy a két tétel ugyanaz a számla.',
+            'confirm.accepted' => 'Az összevonáshoz erősítsd meg, hogy a két tétel ugyanaz a számla.',
+        ]);
+
+        try {
+            return response()->json(
+                $this->duplicateMergeService->merge(
+                    $request->user()->household,
+                    $request->user(),
+                    (int) $keepId,
+                    (int) $validated['duplicateId'],
+                ),
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Undo a duplicate merge, restoring both original bills. */
+    public function undoMerge(Request $request, $mergeId)
+    {
+        abort_unless(
+            HouseholdRole::canEdit($request->user()),
+            403,
+            'Olvasó jogosultság: az összevonás visszavonása nem engedélyezett.',
+        );
+
+        try {
+            return response()->json(
+                $this->duplicateMergeService->undo(
+                    $request->user()->household,
+                    $request->user(),
+                    (int) $mergeId,
+                ),
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         }
     }
 
