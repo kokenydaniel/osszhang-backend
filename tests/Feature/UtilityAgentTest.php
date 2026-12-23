@@ -105,6 +105,17 @@ class UtilityAgentTest extends TestCase
             if (config('test.weather_down')) {
                 return Http::response('down', 500);
             }
+            if (str_contains($url, 'geocoding-api.open-meteo.com')) {
+                return Http::response([
+                    'results' => [[
+                        'name' => 'Tesztváros',
+                        'admin1' => 'Teszt megye',
+                        'country' => 'Magyarország',
+                        'latitude' => 47.123456,
+                        'longitude' => 19.987654,
+                    ]],
+                ]);
+            }
             if (str_contains($url, 'open-meteo.com')) {
                 $start = (string) ($request['start_date'] ?? '');
                 $temperature = str_starts_with($start, '2025') ? 8.0 : 0.0;
@@ -113,6 +124,7 @@ class UtilityAgentTest extends TestCase
                     'daily' => [
                         'time' => array_fill(0, 31, $start),
                         'temperature_2m_mean' => array_fill(0, 31, $temperature),
+                        'temperature_2m_max' => array_fill(0, 31, $temperature + 5),
                         'sunshine_duration' => array_fill(0, 31, 3600),
                     ],
                 ]);
@@ -720,7 +732,7 @@ class UtilityAgentTest extends TestCase
         $weather->monthSummary(47.12, 19.99, 'Tesztváros', '2026-12');
         foreach (['2026-12-01:2026-12-19', '2025-12-01:2025-12-31'] as $range) {
             [$from, $to] = explode(':', $range);
-            Cache::forget(sprintf('utility-weather:%s:%s:%s:%s:fresh', 47.12, 19.99, $from, $to));
+            Cache::forget(sprintf('utility-weather:v2:%s:%s:%s:%s:fresh', 47.12, 19.99, $from, $to));
         }
         config(['test.weather_down' => true]);
         $summary = $weather->monthSummary(47.12, 19.99, 'Tesztváros', '2026-12');
@@ -733,6 +745,60 @@ class UtilityAgentTest extends TestCase
         $this->assertSame('unavailable', $summary['status']);
         $summary = $weather->monthSummary(null, null, null, '2026-12');
         $this->assertSame('missing_location', $summary['status']);
+    }
+
+    public function test_monthly_weather_location_flow_and_partial_access(): void
+    {
+        [$household] = $this->householdWithEditor();
+        $meter = $this->postJson('/api/meters', [
+            'name' => 'Villanyóra', 'unit' => 'kWh', 'location' => 'Teszt ingatlan',
+            'serviceType' => 'electricity', 'meterRole' => 'main',
+        ])->assertCreated()->json();
+
+        // No location: no national-average fallback, no invented weather.
+        $this->getJson('/api/utilities/weather/meters/'.$meter['id'].'/monthly?year=2026')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'missing_location')
+            ->assertJsonPath('data.locationConfigured', false)
+            ->assertJsonPath('data.months.10.current', null);
+
+        // Settlement search returns coarse coordinates only.
+        $this->getJson('/api/utilities/weather/locations?q=Teszt')
+            ->assertOk()
+            ->assertJsonPath('data.0.label', 'Tesztváros, Teszt megye, Magyarország')
+            ->assertJsonPath('data.0.latitude', 47.12)
+            ->assertJsonPath('data.0.longitude', 19.99);
+
+        // Saving rounds coordinates to two decimals on the meter.
+        $this->putJson('/api/utilities/weather/location', [
+            'propertyLabel' => 'Teszt ingatlan',
+            'weatherLocationLabel' => 'Tesztváros, Teszt megye, Magyarország',
+            'weatherLatitude' => 47.123456,
+            'weatherLongitude' => 19.987654,
+        ])->assertOk()
+            ->assertJsonPath('data.weatherLatitude', 47.12)
+            ->assertJsonPath('data.weatherLongitude', 19.99)
+            ->assertJsonPath('data.updatedMeters', 1);
+
+        $this->getJson('/api/meters')->assertOk()
+            ->assertJsonPath('0.weatherLatitude', 47.12)
+            ->assertJsonPath('0.weatherLongitude', 19.99);
+
+        $monthly = $this->getJson('/api/utilities/weather/meters/'.$meter['id'].'/monthly?year=2026')
+            ->assertOk()
+            ->assertJsonPath('data.locationConfigured', true)
+            ->assertJsonPath('data.source', 'Open-Meteo')
+            ->json('data');
+        $this->assertCount(12, $monthly['months']);
+
+        // Partial participants must not gain property weather data.
+        $partial = $this->makeUser($household, [
+            'role' => 'partial', 'permissions' => ['utilities'],
+        ]);
+        Sanctum::actingAs($partial);
+        $this->getJson('/api/utilities/weather/meters/'.$meter['id'].'/monthly?year=2026')
+            ->assertForbidden();
+        $this->getJson('/api/utilities/weather/locations?q=Teszt')->assertForbidden();
     }
 
     public function test_partial_member_sees_only_own_share_in_services_and_overview(): void
