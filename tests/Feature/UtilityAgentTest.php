@@ -117,15 +117,28 @@ class UtilityAgentTest extends TestCase
                 ]);
             }
             if (str_contains($url, 'open-meteo.com')) {
-                $start = (string) ($request['start_date'] ?? '');
-                $temperature = str_starts_with($start, '2025') ? 8.0 : 0.0;
+                // Real daily series: 2025 days 8 °C, 2026 days 0 °C,
+                // November means 5.9/4.4 °C, July heatwave maxima.
+                $start = CarbonImmutable::parse((string) ($request['start_date'] ?? '2026-01-01'));
+                $end = CarbonImmutable::parse((string) ($request['end_date'] ?? '2026-01-31'));
+                $dates = $means = $maxima = $sunshine = [];
+                for ($day = $start; $day->lessThanOrEqualTo($end); $day = $day->addDay()) {
+                    $dates[] = $day->format('Y-m-d');
+                    $means[] = $day->month === 11
+                        ? ($day->year >= 2026 ? 4.4 : 5.9)
+                        : ($day->year >= 2026 ? 0.0 : 8.0);
+                    $maxima[] = $day->month === 7
+                        ? ($day->day === 1 ? 38.4 : 31.0)
+                        : ($day->year >= 2026 ? 5.0 : 13.0);
+                    $sunshine[] = 3600;
+                }
 
                 return Http::response([
                     'daily' => [
-                        'time' => array_fill(0, 31, $start),
-                        'temperature_2m_mean' => array_fill(0, 31, $temperature),
-                        'temperature_2m_max' => array_fill(0, 31, $temperature + 5),
-                        'sunshine_duration' => array_fill(0, 31, 3600),
+                        'time' => $dates,
+                        'temperature_2m_mean' => $means,
+                        'temperature_2m_max' => $maxima,
+                        'sunshine_duration' => $sunshine,
                     ],
                 ]);
             }
@@ -330,10 +343,66 @@ class UtilityAgentTest extends TestCase
             ->assertJsonPath('bills.0.periodStart', null)
             ->assertJsonPath('bills.0.consumptionQuantity', null)
             ->assertJsonPath('bills.0.documentExtractionId', null);
+        // Legacy meter has no stored type; it is resolved from the
+        // name/unit so monthly weather rows can tell gas from
+        // electricity. Nothing is written back to the record.
         $this->getJson('/api/meters')->assertOk()
             ->assertJsonPath('0.serviceId', null)
-            ->assertJsonPath('0.serviceType', null)
+            ->assertJsonPath('0.serviceType', 'electricity')
             ->assertJsonPath('0.meterRole', null);
+    }
+
+    public function test_legacy_meter_service_type_resolves_from_linked_contract_and_name(): void
+    {
+        [$household] = $this->householdWithEditor();
+        $gasService = $this->createService(['name' => 'Gáz – otthon', 'serviceType' => 'gas']);
+
+        // Linked contract type wins even when the meter name is generic.
+        Meter::create([
+            'household_id' => $household->id,
+            'name' => 'Főóra', 'unit' => 'm³', 'location' => 'Otthon', 'icon' => 'gauge',
+            'utility_service_id' => $gasService['id'],
+        ]);
+        // Unlinked legacy meters resolve from name/unit.
+        Meter::create([
+            'household_id' => $household->id,
+            'name' => 'Gázóra', 'unit' => 'm³', 'location' => 'Otthon', 'icon' => 'gauge',
+        ]);
+        Meter::create([
+            'household_id' => $household->id,
+            'name' => 'Vízmérő', 'unit' => 'm³', 'location' => 'Otthon', 'icon' => 'gauge',
+        ]);
+
+        $meters = collect($this->getJson('/api/meters')->assertOk()->json());
+        $this->assertSame('gas', $meters->firstWhere('name', 'Főóra')['serviceType']);
+        $this->assertSame('gas', $meters->firstWhere('name', 'Gázóra')['serviceType']);
+        $this->assertSame('water', $meters->firstWhere('name', 'Vízmérő')['serviceType']);
+    }
+
+    public function test_monthly_weather_endpoint_returns_hottest_day_heat_days_and_heating_degree_days(): void
+    {
+        $this->householdWithEditor();
+
+        $meter = $this->postJson('/api/meters', [
+            'name' => 'Villanyóra', 'unit' => 'kWh', 'location' => 'Otthon',
+            'weatherLocationLabel' => 'Tesztváros',
+            'weatherLatitude' => 47.12, 'weatherLongitude' => 19.99,
+        ])->assertCreated()->json();
+
+        $data = $this->getJson('/api/utilities/weather/meters/'.$meter['id'].'/monthly?year=2026')
+            ->assertOk()->json('data');
+        $months = collect($data['months'])->keyBy('month');
+
+        // July: hottest day and heat days (daily max >= 30 °C), both years.
+        $this->assertSame(38.4, $months[7]['current']['maxTemperature']);
+        $this->assertSame(31, $months[7]['current']['heatDays']);
+        $this->assertSame(38.4, $months[7]['previous']['maxTemperature']);
+        $this->assertSame(31, $months[7]['previous']['heatDays']);
+
+        // November: heating degree days behind the gas correction.
+        $this->assertEqualsWithDelta(30 * (18 - 4.4), $months[11]['current']['heatingDegreeDays'], 0.1);
+        $this->assertEqualsWithDelta(30 * (18 - 5.9), $months[11]['previous']['heatingDegreeDays'], 0.1);
+        $this->assertFalse($months[11]['current']['isPartial']);
     }
 
     public function test_household_isolation_and_role_guards(): void
@@ -583,8 +652,9 @@ class UtilityAgentTest extends TestCase
             ->assertJsonPath('services.0.quota.limit', 1729)
             ->json();
 
-        // HDD: 31 days at 0 °C vs 31 days at 8 °C, 18 °C base.
-        $this->assertEqualsWithDelta(558, $overview['services'][0]['weather']['heatingDegreeDays'], 0.1);
+        // HDD: December 1–19 (today) at 0 °C vs full previous
+        // December at 8 °C, 18 °C base.
+        $this->assertEqualsWithDelta(19 * 18, $overview['services'][0]['weather']['heatingDegreeDays'], 0.1);
         $this->assertEqualsWithDelta(310, $overview['services'][0]['weather']['previousHeatingDegreeDays'], 0.1);
         $this->assertNotNull($overview['services'][0]['forecast']['expectedAmount']);
         $this->assertStringContainsString('Alapdíj', $overview['services'][0]['forecast']['formula']);

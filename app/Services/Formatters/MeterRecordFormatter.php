@@ -5,10 +5,14 @@ namespace App\Services\Formatters;
 use App\Models\Household;
 use App\Models\Meter;
 use App\Models\MeterReading;
+use App\Models\UtilityServiceRecord;
 use App\Support\UtilityAgentFields;
 
 class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
 {
+    /** @var array<int, ?string> linked contract id => service type */
+    private array $linkedServiceTypes = [];
+
     public function meterLegacy(Meter $m): array
     {
         return [
@@ -78,13 +82,50 @@ class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
             'location' => (string) ($s['location'] ?? ''),
             'icon' => $m->icon,
             'serviceId' => isset($m->utility_service_id) ? (int) $m->utility_service_id : null,
-            'serviceType' => $s['serviceType'] ?? null,
+            'serviceType' => $this->resolvedServiceType($m, $household, $s),
             'meterRole' => $s['meterRole'] ?? null,
             'weatherLocationLabel' => $s['weatherLocationLabel'] ?? null,
             'weatherLatitude' => $s['weatherLatitude'] ?? null,
             'weatherLongitude' => $s['weatherLongitude'] ?? null,
             'readings' => $readings,
         ];
+    }
+
+    /**
+     * Stored type first, then the linked contract's type, then a
+     * legacy inference from name/unit. Legacy meters carry no stored
+     * type, and without a resolved type the monthly weather rows
+     * cannot show the gas weather correction or electricity heat
+     * days. Read-only: nothing is written back to the record.
+     *
+     * @param  array<string, mixed>  $resolved
+     */
+    private function resolvedServiceType(Meter $m, Household $household, array $resolved): ?string
+    {
+        $stored = UtilityAgentFields::normalizeServiceType($resolved['serviceType'] ?? null);
+        if ($stored !== null) {
+            return $stored;
+        }
+
+        if ($m->utility_service_id !== null) {
+            $serviceId = (int) $m->utility_service_id;
+            if (! array_key_exists($serviceId, $this->linkedServiceTypes)) {
+                $linked = UtilityServiceRecord::query()
+                    ->where('household_id', $household->id)
+                    ->whereKey($serviceId)
+                    ->value('service_type');
+                $this->linkedServiceTypes[$serviceId] = UtilityAgentFields::normalizeServiceType($linked);
+            }
+            if ($this->linkedServiceTypes[$serviceId] !== null) {
+                return $this->linkedServiceTypes[$serviceId];
+            }
+        }
+
+        return UtilityAgentFields::inferMeterServiceType(
+            isset($resolved['name']) ? (string) $resolved['name'] : null,
+            $m->unit !== null ? (string) $m->unit : null,
+            UtilityAgentFields::normalizeMeterRole($resolved['meterRole'] ?? null),
+        );
     }
 
     public function formatReading(MeterReading $r, Household $household): array

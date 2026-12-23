@@ -172,6 +172,41 @@ final class UtilityAgentFields
     }
 
     /**
+     * Service type for a legacy meter that predates the unified
+     * utilities classification (stored serviceType is null and no
+     * contract is linked). Without this the monthly weather rows
+     * cannot tell gas from electricity, so the weather-adjusted gas
+     * comparison and the electricity heat-day figures never appear.
+     * Inference only fills a missing type; a stored or linked type
+     * always wins, and an unrecognisable meter stays null.
+     */
+    public static function inferMeterServiceType(?string $name, ?string $unit, ?string $meterRole = null): ?string
+    {
+        $normalizedName = mb_strtolower(trim((string) $name));
+        $normalizedUnit = mb_strtolower(trim((string) $unit));
+
+        if (in_array($meterRole, ['export', 'production'], true)
+            || str_contains($normalizedName, 'napelem')
+            || str_contains($normalizedName, 'solar')) {
+            return 'solar';
+        }
+        if (str_contains($normalizedName, 'gáz') || str_contains($normalizedName, 'gaz')) {
+            return 'gas';
+        }
+        if (str_contains($normalizedName, 'villany')
+            || str_contains($normalizedName, 'áram')
+            || str_contains($normalizedName, 'aram')
+            || $normalizedUnit === 'kwh') {
+            return 'electricity';
+        }
+        if (str_contains($normalizedName, 'víz') || str_contains($normalizedName, 'viz')) {
+            return 'water';
+        }
+
+        return null;
+    }
+
+    /**
      * Actual metered consumption only. An advance/partial bill's
      * quantity is an instalment basis, never a meter reading, even
      * when an older record stored it in consumptionQuantity.
