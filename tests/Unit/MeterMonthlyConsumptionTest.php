@@ -21,6 +21,45 @@ class MeterMonthlyConsumptionTest extends TestCase
         $this->assertEqualsWithDelta(75.9, $monthly['2026-12']['consumption'], 0.1);
     }
 
+    public function test_november_is_partial_until_a_reading_after_november_30_arrives(): void
+    {
+        $beforeDecemberReading = MeterMonthlyConsumption::monthly([
+            ['date' => '2026-09-20', 'value' => 1000],
+            ['date' => '2026-10-18', 'value' => 1280],
+            ['date' => '2026-11-25', 'value' => 1660],
+        ]);
+
+        // November is only covered through the Nov 25 reading here:
+        // 24 covered days at the interval's 10 units/day. It must stay
+        // partial/preliminary, not a final full-month result.
+        $this->assertEqualsWithDelta(240.0, $beforeDecemberReading['2026-11']['consumption'], 0.001);
+        $this->assertEquals(24, $beforeDecemberReading['2026-11']['covered_days']);
+        $this->assertFalse($beforeDecemberReading['2026-11']['is_complete']);
+
+        $afterDecemberReading = MeterMonthlyConsumption::monthly([
+            ['date' => '2026-09-20', 'value' => 1000],
+            ['date' => '2026-10-18', 'value' => 1280],
+            ['date' => '2026-11-25', 'value' => 1660],
+            ['date' => '2026-12-21', 'value' => 1920],
+        ]);
+
+        // The Dec 21 actual reading closes November retroactively:
+        // Nov 1-25 part (240) + remaining November part (60) = full
+        // Nov 1-30 month (300), with all 30 days covered.
+        $this->assertEqualsWithDelta(300.0, $afterDecemberReading['2026-11']['consumption'], 0.001);
+        $this->assertEquals(30, $afterDecemberReading['2026-11']['covered_days']);
+        $this->assertTrue($afterDecemberReading['2026-11']['is_complete']);
+        $this->assertEqualsWithDelta(310.0, $afterDecemberReading['2026-10']['consumption'], 0.001);
+        $this->assertTrue($afterDecemberReading['2026-10']['is_complete']);
+        $this->assertEqualsWithDelta(200.0, $afterDecemberReading['2026-12']['consumption'], 0.001);
+        $this->assertFalse($afterDecemberReading['2026-12']['is_complete']);
+
+        // No duplication or loss: Sep-Dec monthly parts add back to the
+        // exact actual meter difference 1920 - 1000 = 920.
+        $sum = array_sum(array_column($afterDecemberReading, 'consumption'));
+        $this->assertEqualsWithDelta(920.0, $sum, 0.000001);
+    }
+
     public function test_inconsistent_estimate_falls_back_and_multiple_readings_count(): void
     {
         $monthly = MeterMonthlyConsumption::monthly([

@@ -43,6 +43,7 @@ use App\Http\Controllers\Api\SharingController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\UtilityAgentController;
+use App\Http\Controllers\Api\UtilityWeatherController;
 use App\Http\Controllers\Api\UtilityController;
 use App\Http\Controllers\Api\UtilityDocumentController;
 use App\Http\Controllers\Api\UtilityServiceController;
@@ -236,6 +237,9 @@ Route::middleware(['auth:sanctum', 'household.editor'])->group(function () {
             Route::post('/utilities/documents/{id}/undo-link', [UtilityDocumentController::class, 'undoLink'])
                 ->whereNumber('id');
         });
+        Route::get('/utilities/weather/locations', [UtilityWeatherController::class, 'locations']);
+        Route::put('/utilities/weather/location', [UtilityWeatherController::class, 'updateLocation']);
+        Route::get('/utilities/weather/meters/{meter}/monthly', [UtilityWeatherController::class, 'monthly'])->whereNumber('meter');
         Route::get('/utilities/agent/overview', [UtilityAgentController::class, 'overview']);
         Route::post('/utilities/agent/tasks/{id}/approve', [UtilityAgentController::class, 'approve'])->whereNumber('id');
         Route::post('/utilities/agent/tasks/{id}/dismiss', [UtilityAgentController::class, 'dismiss'])->whereNumber('id');

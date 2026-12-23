@@ -39,6 +39,7 @@ return [
     'weather' => [
         'forecast_url' => env('OPEN_METEO_FORECAST_URL', 'https://api.open-meteo.com/v1/forecast'),
         'archive_url' => env('OPEN_METEO_ARCHIVE_URL', 'https://archive-api.open-meteo.com/v1/archive'),
+        'geocoding_url' => env('OPEN_METEO_GEOCODING_URL', 'https://geocoding-api.open-meteo.com/v1/search'),
         'source_name' => 'Open-Meteo',
         'heating_base_celsius' => 18.0,
         'fresh_ttl_hours' => 6,

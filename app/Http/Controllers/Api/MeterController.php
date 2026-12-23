@@ -26,6 +26,9 @@ class MeterController extends Controller
             'serviceId' => 'sometimes|nullable|integer',
             'serviceType' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::SERVICE_TYPES)],
             'meterRole' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::METER_ROLES)],
+            'weatherLocationLabel' => 'sometimes|nullable|string|max:191',
+            'weatherLatitude' => 'sometimes|nullable|numeric|between:-90,90',
+            'weatherLongitude' => 'sometimes|nullable|numeric|between:-180,180',
         ]);
 
         try {
@@ -44,6 +47,9 @@ class MeterController extends Controller
             'serviceId' => 'sometimes|nullable|integer',
             'serviceType' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::SERVICE_TYPES)],
             'meterRole' => ['sometimes', 'nullable', Rule::in(UtilityAgentFields::METER_ROLES)],
+            'weatherLocationLabel' => 'sometimes|nullable|string|max:191',
+            'weatherLatitude' => 'sometimes|nullable|numeric|between:-90,90',
+            'weatherLongitude' => 'sometimes|nullable|numeric|between:-180,180',
         ]);
 
         try {

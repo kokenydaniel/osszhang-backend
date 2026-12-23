@@ -71,6 +71,9 @@ class MeterService
             'location' => $validated['location'] ?? 'Otthon',
             'serviceType' => $validated['serviceType'] ?? null,
             'meterRole' => $validated['meterRole'] ?? null,
+            'weatherLocationLabel' => $validated['weatherLocationLabel'] ?? null,
+            'weatherLatitude' => $validated['weatherLatitude'] ?? null,
+            'weatherLongitude' => $validated['weatherLongitude'] ?? null,
         ]);
         $meter->save();
 
@@ -89,7 +92,7 @@ class MeterService
             $meter->utility_service_id = app(UtilityServiceManager::class)
                 ->validateServiceId($household, $validated['serviceId']);
         }
-        foreach (['name', 'location', 'serviceType', 'meterRole'] as $field) {
+        foreach (['name', 'location', 'serviceType', 'meterRole', 'weatherLocationLabel', 'weatherLatitude', 'weatherLongitude'] as $field) {
             if (array_key_exists($field, $validated)) {
                 $resolved[$field] = $validated[$field];
             }

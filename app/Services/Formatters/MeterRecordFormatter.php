@@ -23,6 +23,9 @@ class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
         // Unified utilities link classification; legacy meters read null.
         $resolved['serviceType'] = UtilityAgentFields::normalizeServiceType($resolved['serviceType'] ?? null);
         $resolved['meterRole'] = UtilityAgentFields::normalizeMeterRole($resolved['meterRole'] ?? null);
+        $resolved['weatherLocationLabel'] = UtilityAgentFields::normalizeValue('string', $resolved['weatherLocationLabel'] ?? null);
+        $resolved['weatherLatitude'] = UtilityAgentFields::normalizeValue('latitude', $resolved['weatherLatitude'] ?? null);
+        $resolved['weatherLongitude'] = UtilityAgentFields::normalizeValue('longitude', $resolved['weatherLongitude'] ?? null);
 
         return $resolved;
     }
@@ -31,6 +34,9 @@ class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
     {
         $sensitive['serviceType'] = UtilityAgentFields::normalizeServiceType($sensitive['serviceType'] ?? null);
         $sensitive['meterRole'] = UtilityAgentFields::normalizeMeterRole($sensitive['meterRole'] ?? null);
+        $sensitive['weatherLocationLabel'] = UtilityAgentFields::normalizeValue('string', $sensitive['weatherLocationLabel'] ?? null);
+        $sensitive['weatherLatitude'] = UtilityAgentFields::normalizeValue('latitude', $sensitive['weatherLatitude'] ?? null);
+        $sensitive['weatherLongitude'] = UtilityAgentFields::normalizeValue('longitude', $sensitive['weatherLongitude'] ?? null);
         $this->persist($household, $m, $sensitive, [
             'name' => '—',
             'location' => '—',
@@ -74,6 +80,9 @@ class MeterRecordFormatter extends AbstractEncryptedRecordFormatter
             'serviceId' => isset($m->utility_service_id) ? (int) $m->utility_service_id : null,
             'serviceType' => $s['serviceType'] ?? null,
             'meterRole' => $s['meterRole'] ?? null,
+            'weatherLocationLabel' => $s['weatherLocationLabel'] ?? null,
+            'weatherLatitude' => $s['weatherLatitude'] ?? null,
+            'weatherLongitude' => $s['weatherLongitude'] ?? null,
             'readings' => $readings,
         ];
     }
